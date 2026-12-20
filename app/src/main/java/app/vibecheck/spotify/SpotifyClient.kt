@@ -1,6 +1,7 @@
 package app.vibecheck.spotify
 
 import android.content.Context
+import app.vibecheck.data.DebugLog
 import app.vibecheck.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -81,6 +82,8 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        // A whole request, start to finish, so a stalled connection can't hang a session.
+        .callTimeout(45, TimeUnit.SECONDS)
         .build()
     private val tokenLock = Mutex()
 
@@ -176,13 +179,20 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     }
 
     /** Every playable song in a playlist, in playlist order. Local files and unavailable songs are left out. */
-    suspend fun playlistEntries(playlistId: String): List<PlaylistEntry> {
+    suspend fun playlistEntries(playlistId: String, onProgress: (loaded: Int, total: Int) -> Unit = { _, _ -> }): List<PlaylistEntry> {
         val result = mutableListOf<PlaylistEntry>()
         var position = 0
         var next: String? = "$API/playlists/$playlistId/items?limit=100&additional_types=track"
         while (next != null) {
             val page = JSONObject(call("GET", next).orEmpty())
             val items = page.optJSONArray("items") ?: JSONArray()
+            // An empty page means there's nothing more, whatever "next" says. Stops an endless loop.
+            if (items.length() == 0) {
+                if (page.optInt("total") > position) {
+                    DebugLog.e("Playlist page came back empty at $position of ${page.optInt("total")}; stopping there")
+                }
+                break
+            }
             for (i in 0 until items.length()) {
                 val entry = items.optJSONObject(i)
                 val here = position++
@@ -198,8 +208,10 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
                     releaseDate = album?.str("release_date").orEmpty(),
                 )
             }
+            onProgress(position, page.optInt("total"))
             next = page.str("next")
         }
+        DebugLog.i("Loaded $position playlist items, ${result.size} playable")
         return result
     }
 
@@ -316,12 +328,27 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
                 .header("Authorization", "Bearer $token")
                 .method(method, requestBody)
                 .build()
-            val (code, text, retryAfter) = withContext(Dispatchers.IO) {
-                http.newCall(request).execute().use { r ->
-                    Triple(r.code, r.body?.string(), r.header("Retry-After")?.toLongOrNull())
+            val started = System.currentTimeMillis()
+            val (code, text, retryAfter) = try {
+                withContext(Dispatchers.IO) {
+                    http.newCall(request).execute().use { r ->
+                        Triple(r.code, r.body?.string(), r.header("Retry-After")?.toLongOrNull())
+                    }
                 }
+            } catch (e: java.io.IOException) {
+                DebugLog.e("$method ${url.encodedPath} failed after ${System.currentTimeMillis() - started} ms", e)
+                if (attempt < 3) {
+                    delay(1000L * attempt)
+                    continue
+                }
+                throw SpotifyException(0, "NETWORK", "Couldn't reach Spotify. Check your connection and try again.")
             }
-            if (code in 200..299) return text
+            val took = System.currentTimeMillis() - started
+            if (code in 200..299) {
+                if (method != "GET" || took > 3_000) DebugLog.i("$method ${url.encodedPath} -> $code in $took ms")
+                return text
+            }
+            DebugLog.e("$method ${url.encodedPath} -> $code in $took ms" + (retryAfter?.let { ", Retry-After $it s" } ?: "") + ": ${text?.take(300)}")
 
             val error = parseError(code, text)
             when {

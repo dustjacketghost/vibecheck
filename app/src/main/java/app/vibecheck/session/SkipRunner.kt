@@ -3,6 +3,7 @@ package app.vibecheck.session
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import app.vibecheck.data.DebugLog
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
@@ -76,16 +77,26 @@ class SkipRunner(
     /** Runs until the session ends and returns a message saying why. */
     suspend fun run(): String {
         try {
+            DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, start at ${config.startAt}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
             status("Loading songs…")
-            val all = client.playlistEntries(playlist.id)
+            val all = client.playlistEntries(playlist.id) { loaded, total ->
+                if (total > 0) status("Loading songs… $loaded of $total")
+            }
             queue = config.sort.sort(all).drop((config.startAt - 1).coerceAtLeast(0))
-            if (queue.isEmpty()) return "There are no playable songs in ${playlist.name} to go through."
+            if (queue.isEmpty()) {
+                return if (all.isEmpty() && playlist.trackCount > 0) {
+                    "Spotify didn't send the songs in ${playlist.name}. It only shares the songs of playlists you own."
+                } else {
+                    "There are no playable songs in ${playlist.name} to go through."
+                }
+            }
             val skippedAhead = (config.startAt - 1).coerceAtLeast(0)
             Session.update { it.copy(total = queue.size + skippedAhead, keepersName = keepers?.name) }
 
             val device = findDevice()
                 ?: return "Couldn't find Spotify on your phone. Open Spotify, play any song for a moment, then try again."
             deviceId = device.id
+            DebugLog.i("Playing on a ${device.type} (active: ${device.isActive})")
             status("Starting ${playlist.name}…")
             playFrom(0)
 
@@ -97,6 +108,7 @@ class SkipRunner(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            DebugLog.e("Session failed", e)
             return e.message ?: "Something went wrong."
         }
     }

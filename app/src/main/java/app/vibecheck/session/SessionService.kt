@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.vibecheck.MainActivity
 import app.vibecheck.R
+import app.vibecheck.data.DebugLog
 import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.SpotifyClient
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -40,6 +42,7 @@ class SessionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        DebugLog.init(this)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Listening sessions", NotificationManager.IMPORTANCE_LOW).apply {
@@ -67,7 +70,7 @@ class SessionService : Service() {
             ACTION_KEEP -> Session.send(Command.Keep)
             ACTION_LIKE -> Session.send(Command.Like)
             ACTION_SKIP -> Session.send(Command.SkipNow)
-            ACTION_STOP -> if (Session.runner != null) Session.send(Command.Stop) else stopSelf()
+            ACTION_STOP -> stopSession()
         }
         if (runJob?.isActive != true && intent?.action != ACTION_START) stopSelf()
         return START_NOT_STICKY
@@ -93,14 +96,39 @@ class SessionService : Service() {
         Session.runner = runner
         runJob = scope.launch {
             val message = runner.run()
-            if (Session.runner === runner) {
-                Session.runner = null
-                Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message) }
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            finish(runner, message)
+        }
+    }
+
+    /**
+     * Asks the session to stop. The session stops by itself between songs, which lets a
+     * keep or skip that's being saved finish first. If it's busy with something else, such as
+     * loading songs or waiting on Spotify, it's stopped outright after a few seconds.
+     */
+    private fun stopSession() {
+        val runner = Session.runner ?: return stopSelf()
+        DebugLog.i("Stop pressed")
+        Session.send(Command.Stop)
+        Session.update { it.copy(status = "Stopping…") }
+        val job = runJob
+        scope.launch {
+            delay(STOP_GRACE_MS)
+            if (job?.isActive == true && Session.runner === runner) {
+                DebugLog.e("Session didn't stop by itself in ${STOP_GRACE_MS / 1000} s; stopping it now")
+                job.cancel()
+                finish(runner, "Session stopped.")
             }
         }
+    }
+
+    private fun finish(runner: SkipRunner, message: String) {
+        if (Session.runner !== runner) return
+        DebugLog.i("Session ended: $message")
+        Session.runner = null
+        Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message) }
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -184,6 +212,7 @@ class SessionService : Service() {
     companion object {
         private const val CHANNEL_ID = "session"
         private const val NOTIFICATION_ID = 1
+        private const val STOP_GRACE_MS = 3_000L
         private const val ACTION_START = "app.vibecheck.START"
         private const val ACTION_KEEP = "app.vibecheck.KEEP"
         private const val ACTION_LIKE = "app.vibecheck.LIKE"
