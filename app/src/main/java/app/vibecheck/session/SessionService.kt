@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps a session running with the screen off. Android requires a visible notification
- * for this, so the notification doubles as a remote: Keep, Like and Skip.
+ * for this, so the notification doubles as a remote: Keep, Pause and Skip.
  */
 class SessionService : Service() {
 
@@ -49,7 +49,7 @@ class SessionService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Listening sessions", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shows the countdown with Keep, Like and Skip buttons"
+                description = "Shows the countdown with Keep, Pause and Skip buttons"
             }
         )
         scope.launch {
@@ -71,7 +71,7 @@ class SessionService : Service() {
                 if (config != null) startSession(config) else stopSelf()
             }
             ACTION_KEEP -> Session.send(Command.Keep)
-            ACTION_LIKE -> Session.send(Command.Like)
+            ACTION_PAUSE -> Session.send(Command.TogglePause)
             ACTION_SKIP -> Session.send(Command.SkipNow)
             ACTION_STOP -> stopSession()
         }
@@ -197,7 +197,7 @@ class SessionService : Service() {
         var actions = 0
         if (track != null) {
             if (!ui.kept) { builder.addAction(0, "Keep", serviceIntent(ACTION_KEEP, 1)); actions++ }
-            if (!ui.liked) { builder.addAction(0, "Like", serviceIntent(ACTION_LIKE, 2)); actions++ }
+            builder.addAction(0, if (ui.paused) "Play" else "Pause", serviceIntent(ACTION_PAUSE, 2)); actions++
             builder.addAction(0, "Skip", serviceIntent(ACTION_SKIP, 3)); actions++
         }
         if (actions < 3) builder.addAction(0, "Stop", serviceIntent(ACTION_STOP, 4))
@@ -235,7 +235,7 @@ class SessionService : Service() {
         private const val STOP_GRACE_MS = 3_000L
         private const val ACTION_START = "app.vibecheck.START"
         private const val ACTION_KEEP = "app.vibecheck.KEEP"
-        private const val ACTION_LIKE = "app.vibecheck.LIKE"
+        private const val ACTION_PAUSE = "app.vibecheck.PAUSE"
         private const val ACTION_SKIP = "app.vibecheck.SKIP"
         private const val ACTION_STOP = "app.vibecheck.STOP"
         fun start(context: Context, config: SessionConfig) {

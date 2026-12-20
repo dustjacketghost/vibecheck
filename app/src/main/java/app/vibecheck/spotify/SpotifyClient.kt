@@ -289,6 +289,11 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         call("PUT", "/me/player/play", mapOf("device_id" to deviceId), body)
     }
 
+    /** Carries on playing whatever is paused on [deviceId]. */
+    suspend fun resume(deviceId: String) {
+        call("PUT", "/me/player/play", mapOf("device_id" to deviceId))
+    }
+
     suspend fun pause() {
         call("PUT", "/me/player/pause")
     }

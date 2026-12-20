@@ -214,6 +214,10 @@ class SkipRunner(
             changeListen(command.seconds * 1000L)
             return null
         }
+        if (command == Command.TogglePause) {
+            guarded { togglePause() }
+            return null
+        }
         if (command is Command.AddTime) {
             addTime(command.seconds * 1000L)
             return null
@@ -244,7 +248,7 @@ class SkipRunner(
                 Command.SkipNow -> {
                     if (skipRequestedAt == 0L) finished = skip()
                 }
-                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime -> Unit
+                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime, Command.TogglePause -> Unit
             }
             Unit
         }
@@ -263,6 +267,24 @@ class SkipRunner(
             pausedRemaining = (paused + delta).coerceAtLeast(MIN_AFTER_RESUME_MS)
         } else {
             deadline = maxOf(deadline + delta, now() + MIN_AFTER_RESUME_MS)
+        }
+        publishCountdown()
+    }
+
+    /** Pauses or carries on. The countdown pauses with the music. */
+    private suspend fun togglePause() {
+        if (current == null) return
+        val paused = pausedRemaining
+        if (paused == null) {
+            client.pause()
+            pausedRemaining = (deadline - now()).coerceAtLeast(MIN_AFTER_RESUME_MS)
+            pausedSince = now()
+            DebugLog.i("Paused")
+        } else {
+            client.resume(deviceId)
+            deadline = now() + paused
+            pausedRemaining = null
+            DebugLog.i("Resumed")
         }
         publishCountdown()
     }
@@ -346,7 +368,6 @@ class SkipRunner(
                 removed = true
                 removedPositions += entry.position
                 updateSavedSongs(snapshot)
-                action = "“${entry.track.name}” " + if (kept) "moved to ${keepers.name}" else "removed from ${playlist.name}"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NotLoggedInException) {
