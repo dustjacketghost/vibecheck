@@ -214,10 +214,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var checkingForUpdate by mutableStateOf(false)
         private set
 
-    /** Looks for an update at most once a day, unless [force] is set (the Check for updates button). */
+    /**
+     * Looks for an update each time the app opens. A check within the last minute is reused so
+     * quickly switching apps doesn't hit GitHub over and over; [force] (the Check for updates
+     * button) always checks.
+     */
     fun checkForUpdate(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (checkingForUpdate || (!force && now - prefs.lastUpdateCheck < 24 * 60 * 60 * 1000L)) return
+        if (checkingForUpdate || updateProgress != null || (!force && now - prefs.lastUpdateCheck < 60 * 1000L)) return
         viewModelScope.launch {
             checkingForUpdate = true
             try {
