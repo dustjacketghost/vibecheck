@@ -41,7 +41,7 @@ Every push to `main` that's signed with the app's key (see below) becomes a rele
 
 ### Updates
 
-VibeCheck checks GitHub for a new release once a day, and you can tap **Check for updates** on the home screen. When there's one, tap **Update**. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
+VibeCheck checks GitHub for a new release every time you open it, and you can tap **Check for updates** on the home screen. When there's one, tap **Update**. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
 
 ### The signing key
 

@@ -84,6 +84,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.DebugLog
@@ -250,8 +252,9 @@ private fun HomeScreen(vm: MainViewModel) {
 
     LaunchedEffect(Unit) {
         if (vm.playlists.isEmpty()) vm.loadPlaylists()
-        vm.checkForUpdate()
     }
+    // Look for an update each time the app is opened or brought back to the front.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkForUpdate() }
     val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
 
     LazyColumn(
