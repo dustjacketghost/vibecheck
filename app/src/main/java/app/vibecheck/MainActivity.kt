@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         // Only on a fresh start, so rotating the phone doesn't replay an old login link.
         if (savedInstanceState == null) handleLoginRedirect(intent)
         setContent {
-            VibeTheme {
+            VibeTheme(vm.accent) {
                 VibeCheckApp(vm)
             }
         }

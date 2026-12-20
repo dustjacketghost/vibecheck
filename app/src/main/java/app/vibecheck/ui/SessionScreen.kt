@@ -27,18 +27,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -89,7 +89,6 @@ private val Card = RoundedCornerShape(28.dp)
 @Composable
 internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
     val context = LocalContext.current
-    var showAddTo by remember { mutableStateOf(false) }
     var showQuickSettings by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
     val track = ui.track
@@ -123,13 +122,15 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
             ui = ui,
             onKeep = { Session.send(Command.Keep) },
             onSkip = { Session.send(Command.SkipNow) },
+            extraSeconds = vm.extraSeconds,
+            onAddTime = vm::addTime,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
         )
 
+        // Only progress and problems show here. Undo covers what just happened to a song.
         val note = when {
             track == null -> ui.status
             ui.status.isNotBlank() -> ui.status
-            ui.addedTo.isNotEmpty() -> "Added to ${ui.addedTo.joinToString()}"
             else -> ui.lastAction.orEmpty()
         }
         if (note.isNotBlank()) {
@@ -144,14 +145,13 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
             RoundAction(Icons.Filled.Close, "Skip", 76.dp, enabled = track != null) { Session.send(Command.SkipNow) }
-            RoundAction(Icons.Filled.Add, "Add to…", 56.dp, enabled = track != null) { showAddTo = true }
+            RoundAction(UndoIcon, "Undo", 56.dp, enabled = ui.undoLabel != null) { Session.send(Command.Undo) }
             RoundAction(
-                if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                if (ui.liked) "Liked" else "Like",
+                if (ui.paused) Icons.Filled.PlayArrow else PauseIcon,
+                if (ui.paused) "Play" else "Pause",
                 56.dp,
-                enabled = track != null && !ui.liked,
-                tint = colors.secondary,
-            ) { Session.send(Command.Like) }
+                enabled = track != null,
+            ) { Session.send(Command.TogglePause) }
             RoundAction(
                 Icons.Filled.Check,
                 if (ui.kept) "Kept" else "Keep",
@@ -160,33 +160,15 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 filled = true,
             ) { Session.send(Command.Keep) }
         }
-        Row(
-            Modifier.fillMaxWidth().height(48.dp).padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val undo = ui.undoLabel
-            when {
-                undo != null -> TextButton(onClick = { Session.send(Command.Undo) }, modifier = Modifier.weight(1f, fill = false)) {
-                    Text(undo, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                ui.secondsLeft == null -> Text(
-                    "Swipe right to keep, left to skip",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            // Shown while the countdown runs. The amount is set on the home screen.
-            if (ui.secondsLeft != null) {
-                OutlinedButton(onClick = vm::addTime) { Text("+${vm.extraSeconds}s") }
-            }
-        }
+        Text(
+            "Swipe right to keep, left to skip",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        )
     }
 
-    if (showAddTo) {
-        AddToDialog(ui, vm, onDismiss = { showAddTo = false })
-    }
     if (showQuickSettings) {
         ModalBottomSheet(onDismissRequest = { showQuickSettings = false }) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -202,7 +184,14 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 }
 
 @Composable
-private fun SwipeCard(ui: SessionUi, onKeep: () -> Unit, onSkip: () -> Unit, modifier: Modifier = Modifier) {
+private fun SwipeCard(
+    ui: SessionUi,
+    onKeep: () -> Unit,
+    onSkip: () -> Unit,
+    extraSeconds: Int,
+    onAddTime: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val track = ui.track
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
@@ -310,7 +299,23 @@ private fun SwipeCard(ui: SessionUi, onKeep: () -> Unit, onSkip: () -> Unit, mod
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            RingTimer(ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            Row(Modifier.align(Alignment.TopEnd).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A small "+" beside the countdown adds the time chosen in settings.
+                if (ui.secondsLeft != null) {
+                    Surface(
+                        onClick = onAddTime,
+                        shape = CircleShape,
+                        color = colors.background,
+                        contentColor = colors.primary,
+                        modifier = Modifier.padding(end = 6.dp).size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Add, contentDescription = "Add $extraSeconds seconds", modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+                RingTimer(ui)
+            }
         }
     }
 }
@@ -403,3 +408,16 @@ private fun RoundAction(
         )
     }
 }
+
+/** Two bars, the usual pause symbol. Drawn here because the built-in icon set doesn't have one. */
+private val PauseIcon: ImageVector = ImageVector.Builder("Pause", 24.dp, 24.dp, 24f, 24f)
+    .addPath(addPathNodes("M6 19h4V5H6v14zm8-14v14h4V5h-4z"), fill = SolidColor(Color.Black))
+    .build()
+
+/** A curved arrow pointing back, the usual undo symbol. */
+private val UndoIcon: ImageVector = ImageVector.Builder("Undo", 24.dp, 24.dp, 24f, 24f)
+    .addPath(
+        addPathNodes("M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"),
+        fill = SolidColor(Color.Black),
+    )
+    .build()

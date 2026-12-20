@@ -26,6 +26,7 @@ import app.vibecheck.spotify.SpotifyClient
 import app.vibecheck.spotify.SpotifyException
 import app.vibecheck.update.UpdateInfo
 import app.vibecheck.update.Updater
+import app.vibecheck.ui.Accent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,6 +51,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var extraSeconds by mutableIntStateOf(prefs.extraSeconds)
         private set
+    var accent by mutableStateOf(Accent.fromName(prefs.accent))
+        private set
+
+    fun updateAccent(choice: Accent) {
+        accent = choice
+        prefs.accent = choice.name
+    }
 
     /** A one-time message for the snackbar. */
     var message by mutableStateOf<String?>(null)

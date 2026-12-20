@@ -87,6 +87,8 @@ sealed interface Command {
     data object Like : Command
     data object SkipNow : Command
     data object Undo : Command
+    /** Pauses Spotify and the countdown, or carries on if already paused. */
+    data object TogglePause : Command
     data object Stop : Command
     data class AddTo(val playlist: Playlist) : Command
     /** New listening time, in seconds. Applies to the song playing now, too. */
