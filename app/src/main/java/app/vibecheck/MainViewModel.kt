@@ -60,7 +60,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The keepers playlist last used when cleaning up [source], if it still exists. */
     fun keepersFor(source: Playlist): Playlist? =
-        prefs.keepersFor(source.id)?.let { id -> playlists.firstOrNull { it.id == id } }
+        prefs.keepersFor(source.id)?.let { id ->
+            if (id == Playlist.LIKED_SONGS_ID) Playlist.LikedSongs else playlists.firstOrNull { it.id == id }
+        }
 
     fun startSession(context: Context, config: SessionConfig) {
         prefs.setKeepersFor(config.playlist.id, config.keepers?.id)

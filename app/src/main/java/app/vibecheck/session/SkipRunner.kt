@@ -180,8 +180,17 @@ class SkipRunner(
         if (keepers != null) {
             try {
                 if (kept) {
-                    client.addToPlaylist(keepers.id, entry.track.uri)
-                    addedToKeepers = true
+                    if (keepers.isLikedSongs) {
+                        // A song that was already liked stays liked if this keep is undone.
+                        if (!client.isInLibrary(entry.track.uri)) {
+                            client.saveToLibrary(entry.track.uri)
+                            addedToKeepers = true
+                        }
+                        Session.update { it.copy(liked = true) }
+                    } else {
+                        client.addToPlaylist(keepers.id, entry.track.uri)
+                        addedToKeepers = true
+                    }
                 }
                 // A kept song only leaves the playlist once it's safely in the keepers playlist.
                 client.removeFromPlaylist(playlist.id, entry.track.uri)
@@ -220,7 +229,11 @@ class SkipRunner(
             client.addToPlaylist(playlist.id, d.entry.track.uri, position)
         }
         if (d.addedToKeepers && keepers != null) {
-            client.removeFromPlaylist(keepers.id, d.entry.track.uri)
+            if (keepers.isLikedSongs) {
+                client.removeFromLibrary(d.entry.track.uri)
+            } else {
+                client.removeFromPlaylist(keepers.id, d.entry.track.uri)
+            }
         }
         if (d.kept) Session.update { it.copy(keptCount = (it.keptCount - 1).coerceAtLeast(0)) }
         decided -= d.index

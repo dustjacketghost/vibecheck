@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -139,7 +140,7 @@ internal fun SessionSetupSheet(
                     Text("Clean up as I go", style = MaterialTheme.typography.titleMedium)
                     Text(
                         if (editable) {
-                            "Skipped songs are removed from this playlist. Kept songs move to the playlist you pick. Undo puts a song back."
+                            "Skipped songs are removed from this playlist. Kept songs move to the playlist you pick, or to Liked Songs. Undo puts a song back."
                         } else {
                             "Only works on playlists you own or collaborate on."
                         },
@@ -175,6 +176,15 @@ internal fun SessionSetupSheet(
                                         if (created != null) keepers = created
                                         creating = false
                                     }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(Playlist.LikedSongs.name) },
+                                leadingIcon = { Icon(Icons.Filled.Favorite, contentDescription = null) },
+                                trailingIcon = { if (keepers?.isLikedSongs == true) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                                onClick = {
+                                    keepers = Playlist.LikedSongs
+                                    keepersMenuOpen = false
                                 },
                             )
                             vm.editablePlaylists.filter { it.id != playlist.id }.forEach { option ->

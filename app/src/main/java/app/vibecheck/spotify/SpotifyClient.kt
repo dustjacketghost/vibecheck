@@ -29,7 +29,16 @@ data class Playlist(
     val ownerName: String = "",
     val collaborative: Boolean = false,
     val trackCount: Int = 0,
-)
+) {
+    /** True for the Liked Songs stand-in, which is saved to with the library calls, not playlist calls. */
+    val isLikedSongs: Boolean get() = id == LIKED_SONGS_ID
+
+    companion object {
+        const val LIKED_SONGS_ID = "liked-songs"
+        /** Liked Songs isn't a real playlist in the Web API, so VibeCheck uses this stand-in for it. */
+        val LikedSongs = Playlist(id = LIKED_SONGS_ID, uri = "spotify:collection:tracks", name = "Liked Songs")
+    }
+}
 
 data class Track(
     val id: String,
@@ -221,6 +230,11 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     /** Saves to Liked Songs. */
     suspend fun saveToLibrary(trackUri: String) {
         call("PUT", "/me/library", mapOf("uris" to trackUri))
+    }
+
+    /** Takes a song out of Liked Songs. */
+    suspend fun removeFromLibrary(trackUri: String) {
+        call("DELETE", "/me/library", mapOf("uris" to trackUri))
     }
 
     suspend fun isInLibrary(trackUri: String): Boolean =
