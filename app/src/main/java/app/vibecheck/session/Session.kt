@@ -1,10 +1,58 @@
 package app.vibecheck.session
 
 import app.vibecheck.spotify.Playlist
+import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+
+/** The order VibeCheck plays a playlist's songs in. */
+enum class SortOrder(val label: String) {
+    PLAYLIST("Playlist order"),
+    NEWEST_ADDED("Newest added first"),
+    OLDEST_ADDED("Oldest added first"),
+    NEWEST_RELEASE("Newest release first"),
+    OLDEST_RELEASE("Oldest release first"),
+    ARTIST("Artist A–Z"),
+    TITLE("Title A–Z"),
+    ALBUM("Album A–Z"),
+    SHORTEST("Shortest first"),
+    LONGEST("Longest first"),
+    SHUFFLE("Shuffle");
+
+    fun sort(entries: List<PlaylistEntry>): List<PlaylistEntry> {
+        val byText = String.CASE_INSENSITIVE_ORDER
+        return when (this) {
+            PLAYLIST -> entries.sortedBy { it.position }
+            NEWEST_ADDED -> entries.sortedWith(compareByDescending<PlaylistEntry> { it.addedAt }.thenBy { it.position })
+            OLDEST_ADDED -> entries.sortedWith(compareBy<PlaylistEntry> { it.addedAt }.thenBy { it.position })
+            // Songs with no release date go last either way.
+            NEWEST_RELEASE -> entries.sortedWith(compareBy<PlaylistEntry> { it.releaseDate.isEmpty() }.thenByDescending { it.releaseDate }.thenBy { it.position })
+            OLDEST_RELEASE -> entries.sortedWith(compareBy<PlaylistEntry> { it.releaseDate.isEmpty() }.thenBy { it.releaseDate }.thenBy { it.position })
+            ARTIST -> entries.sortedWith(compareBy(byText) { it: PlaylistEntry -> it.track.artists }.thenBy { it.album.lowercase() }.thenBy { it.position })
+            TITLE -> entries.sortedWith(compareBy(byText) { it: PlaylistEntry -> it.track.name }.thenBy { it.position })
+            ALBUM -> entries.sortedWith(compareBy(byText) { it: PlaylistEntry -> it.album }.thenBy { it.position })
+            SHORTEST -> entries.sortedWith(compareBy<PlaylistEntry> { it.track.durationMs }.thenBy { it.position })
+            LONGEST -> entries.sortedWith(compareByDescending<PlaylistEntry> { it.track.durationMs }.thenBy { it.position })
+            SHUFFLE -> entries.shuffled()
+        }
+    }
+
+    companion object {
+        fun fromName(name: String?): SortOrder = entries.firstOrNull { it.name == name } ?: PLAYLIST
+    }
+}
+
+/** Everything chosen on the setup screen before a session starts. */
+data class SessionConfig(
+    val playlist: Playlist,
+    val sort: SortOrder,
+    /** 1 = start with the first song in the sorted order. */
+    val startAt: Int,
+    /** When set, skipped songs are removed from [playlist] and kept songs move here. */
+    val keepers: Playlist?,
+)
 
 /** What the screen and the notification show during a listening session. */
 data class SessionUi(
@@ -18,8 +66,16 @@ data class SessionUi(
     val kept: Boolean = false,
     val liked: Boolean = false,
     val addedTo: List<String> = emptyList(),
-    val heard: Int = 0,
+    /** 1-based place of the current song in VibeCheck's list, and the list's length. */
+    val position: Int = 0,
+    val total: Int = 0,
     val keptCount: Int = 0,
+    /** Name of the playlist kept songs move to, when clean-up is on. */
+    val keepersName: String? = null,
+    /** What happened to the last song, like "Moved to Keepers". */
+    val lastAction: String? = null,
+    /** Shown on the Undo button. Null when there's nothing to undo. */
+    val undoLabel: String? = null,
     /** Shown once on the home screen after a session ends. */
     val finishedMessage: String? = null,
 )
@@ -28,6 +84,7 @@ sealed interface Command {
     data object Keep : Command
     data object Like : Command
     data object SkipNow : Command
+    data object Undo : Command
     data object Stop : Command
     data class AddTo(val playlist: Playlist) : Command
 }
@@ -39,6 +96,10 @@ object Session {
 
     @Volatile
     internal var runner: SkipRunner? = null
+
+    /** Handed from the setup screen to the service that runs the session. */
+    @Volatile
+    internal var pending: SessionConfig? = null
 
     fun update(change: (SessionUi) -> SessionUi) = state.update(change)
 

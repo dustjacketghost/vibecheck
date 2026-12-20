@@ -6,41 +6,68 @@ import android.os.SystemClock
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
-import app.vibecheck.spotify.Playlist
+import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.SpotifyClient
-import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Runs one listening session: starts the playlist, then for each song counts down
- * [listenMs] and skips unless the user keeps, likes or adds it.
+ * Runs one listening session. It loads the playlist, sorts it, and hands Spotify the songs
+ * in that order, a batch at a time. For each song it counts down and skips unless the user
+ * keeps, likes or adds it.
  *
- * It checks Spotify every few seconds instead of every second, to stay well inside
- * Spotify's request limits, and keeps the countdown itself on the phone.
+ * With clean-up on, skipped songs are removed from the playlist and kept songs are moved to
+ * the keepers playlist. A kept song is only removed once it's safely in the keepers playlist.
+ *
+ * It checks Spotify every few seconds instead of every second, to stay well inside Spotify's
+ * request limits, and keeps the countdown itself on the phone.
  */
 class SkipRunner(
     private val context: Context,
     private val client: SpotifyClient,
-    private val playlist: Playlist,
+    private val config: SessionConfig,
     private val listenMs: Long,
     private val startPercent: Int,
 ) {
+    private val playlist = config.playlist
+    private val keepers = config.keepers
     private val commands = Channel<Command>(Channel.UNLIMITED)
 
-    private var track: Track? = null
+    /** The songs in the order they'll play. */
+    private var queue: List<PlaylistEntry> = emptyList()
+    /** Index in [queue] of the song playing now, or -1 before the first one starts. */
+    private var index = -1
+    /** The slice of [queue] Spotify was last given: [batchStart] until [batchEnd]. */
+    private var batchStart = 0
+    private var batchEnd = 0
+    private var deviceId = ""
+
+    /** Playlist positions (as loaded) of songs VibeCheck has taken out, so Undo can put them back in place. */
+    private val removedPositions = sortedSetOf<Int>()
+
+    private class Decision(
+        val index: Int,
+        val entry: PlaylistEntry,
+        val kept: Boolean,
+        val removedFromPlaylist: Boolean,
+        val addedToKeepers: Boolean,
+    )
+    private var lastDecision: Decision? = null
+    private val decided = mutableSetOf<Int>()
+
     private var kept = false
     private var deadline = 0L
     private var pausedRemaining: Long? = null
     private var pausedSince = 0L
     private var lastPoll = 0L
     private var skipRequestedAt = 0L
-    private var offPlaylistSince = 0L
+    private var lostSince = 0L
     private var failures = 0
-    private var startedAt = 0L
-    private var reachedPlaylist = false
+    private var batchStartedAt = 0L
+
+    private val current: PlaylistEntry? get() = queue.getOrNull(index)
 
     fun send(command: Command) {
         commands.trySend(command)
@@ -49,12 +76,19 @@ class SkipRunner(
     /** Runs until the session ends and returns a message saying why. */
     suspend fun run(): String {
         try {
+            status("Loading songs…")
+            val all = client.playlistEntries(playlist.id)
+            queue = config.sort.sort(all).drop((config.startAt - 1).coerceAtLeast(0))
+            if (queue.isEmpty()) return "There are no playable songs in ${playlist.name} to go through."
+            val skippedAhead = (config.startAt - 1).coerceAtLeast(0)
+            Session.update { it.copy(total = queue.size + skippedAhead, keepersName = keepers?.name) }
+
             val device = findDevice()
                 ?: return "Couldn't find Spotify on your phone. Open Spotify, play any song for a moment, then try again."
+            deviceId = device.id
             status("Starting ${playlist.name}…")
-            client.play(device.id, playlist.uri)
-            startedAt = now()
-            lastPoll = startedAt
+            playFrom(0)
+
             while (true) {
                 val command = withTimeoutOrNull(1_000) { commands.receive() }
                 if (command != null) handle(command)?.let { return it }
@@ -67,48 +101,131 @@ class SkipRunner(
         }
     }
 
+    /** Hands Spotify the next batch of songs, starting at queue index [from]. */
+    private suspend fun playFrom(from: Int) {
+        batchStart = from
+        batchEnd = minOf(queue.size, from + BATCH_SIZE)
+        index = -1
+        skipRequestedAt = 0L
+        lostSince = 0L
+        client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
+        batchStartedAt = now()
+        lastPoll = batchStartedAt
+    }
+
     // ---------- User actions ----------
 
     private suspend fun handle(command: Command): String? {
         if (command == Command.Stop) return "Session stopped."
-        val current = track ?: return null
-        try {
+        if (command == Command.Undo) {
+            guarded { undo() }
+            return null
+        }
+        val entry = current ?: return null
+        var finished: String? = null
+        guarded {
             when (command) {
                 Command.Keep -> keep()
                 Command.Like -> {
-                    client.saveToLibrary(current.uri)
+                    client.saveToLibrary(entry.track.uri)
                     Session.update { it.copy(liked = true) }
                     keep()
                 }
                 is Command.AddTo -> {
-                    client.addToPlaylist(command.playlist.id, current.uri)
+                    client.addToPlaylist(command.playlist.id, entry.track.uri)
                     Session.update { it.copy(addedTo = it.addedTo + command.playlist.name) }
                     keep()
                 }
-                Command.SkipNow -> if (skipRequestedAt == 0L) skip()
-                Command.Stop -> Unit
+                Command.SkipNow -> {
+                    if (skipRequestedAt == 0L) finished = skip()
+                }
+                Command.Undo, Command.Stop -> Unit
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: NotLoggedInException) {
-            throw e
-        } catch (e: Exception) {
-            status(e.message ?: "That didn't work. Try again.")
+            Unit
+        }
+        return finished
+    }
+
+    private suspend fun keep() {
+        val entry = current ?: return
+        if (kept) return
+        kept = true
+        Session.update { it.copy(kept = true, keptCount = it.keptCount + 1, secondsLeft = null, status = "") }
+        decide(entry, kept = true)
+    }
+
+    /** Skips the current song. Returns a message if that was the last one. */
+    private suspend fun skip(): String? {
+        val entry = current ?: return null
+        if (!kept) decide(entry, kept = false)
+        Session.update { it.copy(secondsLeft = null) }
+        val next = index + 1
+        if (next >= queue.size) return "That's every song. You kept ${Session.ui.value.keptCount}."
+        if (next >= batchEnd) {
+            playFrom(next)
+        } else {
+            skipRequestedAt = now()
+            status("Skipping…")
+            client.next()
         }
         return null
     }
 
-    private fun keep() {
-        if (kept) return
-        kept = true
-        Session.update { it.copy(kept = true, keptCount = it.keptCount + 1, secondsLeft = null, status = "") }
+    /** Records a keep or skip and, with clean-up on, tidies the playlists. */
+    private suspend fun decide(entry: PlaylistEntry, kept: Boolean) {
+        if (!decided.add(index)) return
+        var addedToKeepers = false
+        var removed = false
+        var action: String? = null
+        if (keepers != null) {
+            try {
+                if (kept) {
+                    client.addToPlaylist(keepers.id, entry.track.uri)
+                    addedToKeepers = true
+                }
+                // A kept song only leaves the playlist once it's safely in the keepers playlist.
+                client.removeFromPlaylist(playlist.id, entry.track.uri)
+                removed = true
+                removedPositions += entry.position
+                action = "“${entry.track.name}” " + if (kept) "moved to ${keepers.name}" else "removed from ${playlist.name}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NotLoggedInException) {
+                throw e
+            } catch (e: Exception) {
+                action = if (addedToKeepers) {
+                    "Added to ${keepers.name}, but couldn't remove it from ${playlist.name}: ${e.message}"
+                } else {
+                    "Couldn't update your playlists: ${e.message}"
+                }
+            }
+        }
+        lastDecision = Decision(index, entry, kept, removed, addedToKeepers)
+        Session.update {
+            it.copy(
+                lastAction = action,
+                undoLabel = "Undo ${if (kept) "keep" else "skip"}: ${entry.track.name}",
+            )
+        }
     }
 
-    private suspend fun skip() {
-        skipRequestedAt = now()
-        Session.update { it.copy(secondsLeft = null) }
-        status("Skipping…")
-        client.next()
+    /** Takes back the last keep or skip: puts the song back where it was and plays it again. */
+    private suspend fun undo() {
+        val d = lastDecision ?: return
+        lastDecision = null
+        Session.update { it.copy(undoLabel = null, lastAction = null) }
+        if (d.removedFromPlaylist) {
+            removedPositions -= d.entry.position
+            val position = d.entry.position - removedPositions.count { it < d.entry.position }
+            client.addToPlaylist(playlist.id, d.entry.track.uri, position)
+        }
+        if (d.addedToKeepers && keepers != null) {
+            client.removeFromPlaylist(keepers.id, d.entry.track.uri)
+        }
+        if (d.kept) Session.update { it.copy(keptCount = (it.keptCount - 1).coerceAtLeast(0)) }
+        decided -= d.index
+        status("Playing ${d.entry.track.name} again")
+        playFrom(d.index)
     }
 
     // ---------- The once-a-second loop ----------
@@ -116,7 +233,7 @@ class SkipRunner(
     private suspend fun tick(): String? {
         val n = now()
         val due = isCountingDown() && n >= deadline
-        val interval = if (track == null || skipRequestedAt != 0L) FAST_POLL_MS else POLL_MS
+        val interval = if (index < 0 || skipRequestedAt != 0L) FAST_POLL_MS else POLL_MS
         if (due || n - lastPoll >= interval) {
             try {
                 val state = client.playback()
@@ -124,7 +241,7 @@ class SkipRunner(
                 failures = 0
                 process(state)?.let { return it }
                 // Only skip once Spotify confirms the same song is still playing.
-                if (isCountingDown() && now() >= deadline) skip()
+                if (isCountingDown() && now() >= deadline) skip()?.let { return it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NotLoggedInException) {
@@ -140,38 +257,60 @@ class SkipRunner(
         return null
     }
 
-    private fun isCountingDown() = track != null && !kept && pausedRemaining == null && skipRequestedAt == 0L
+    private fun isCountingDown() = current != null && !kept && pausedRemaining == null && skipRequestedAt == 0L
+
+    /** Finds which of our songs Spotify is playing. Prefers the current one or later. */
+    private fun queueIndexOf(uri: String): Int? {
+        val range = batchStart until batchEnd
+        return range.firstOrNull { it >= index && queue[it].track.uri == uri }
+            ?: range.firstOrNull { queue[it].track.uri == uri }
+    }
 
     /** Reacts to what Spotify says is playing. Returns a message if the session should end. */
     private suspend fun process(state: PlaybackState?): String? {
         val n = now()
-        val current = state?.track
-        val inPlaylist = state?.contextUri?.endsWith(playlist.id) == true
+        val playing = state?.track?.let { queueIndexOf(it.uri) }
 
-        if (state == null || current == null || !inPlaylist) {
-            if (!reachedPlaylist) {
-                return if (n - startedAt > START_TIMEOUT_MS) "Spotify didn't start ${playlist.name}. Try again." else null
+        if (state == null || playing == null) {
+            // Still waiting for Spotify to start this batch.
+            if (index < 0) {
+                return if (n - batchStartedAt > START_TIMEOUT_MS) "Spotify didn't start playing. Try again." else null
             }
-            if (offPlaylistSince == 0L) offPlaylistSince = n
-            if (n - offPlaylistSince < OFF_PLAYLIST_GRACE_MS) return null
-            return if (state == null || current == null) {
-                "Spotify stopped playing, so VibeCheck stopped too."
-            } else {
-                "Spotify moved on from ${playlist.name} (it may have finished), so VibeCheck stopped."
+            // The last song of this batch ended: hand Spotify the next batch.
+            if (index == batchEnd - 1 && batchEnd < queue.size) {
+                playFrom(batchEnd)
+                return null
+            }
+            if (lostSince == 0L) lostSince = n
+            if (n - lostSince < LOST_GRACE_MS) return null
+            return when {
+                index == queue.size - 1 -> "That's every song. You kept ${Session.ui.value.keptCount}."
+                state == null || state.track == null -> "Spotify stopped playing, so VibeCheck stopped too."
+                else -> "Spotify started playing something else, so VibeCheck stopped."
             }
         }
-        offPlaylistSince = 0L
-        reachedPlaylist = true
+        lostSince = 0L
 
-        if (current.id != track?.id) {
-            onNewTrack(state, current)
+        // When Spotify runs out of songs in a batch it may stop on, or jump back to, a song
+        // we've already been through. Either way, it's time for the next batch.
+        val batchFinished = index == batchEnd - 1 && !state.isPlaying &&
+            ((playing == index && state.progressMs < 1_000) || (playing < index && playing in decided))
+        if (batchFinished) {
+            if (batchEnd < queue.size) {
+                playFrom(batchEnd)
+                return null
+            }
+            return "That's every song. You kept ${Session.ui.value.keptCount}."
+        }
+
+        if (playing != index) {
+            onNewSong(playing, state)
             return null
         }
 
         if (skipRequestedAt != 0L) {
             if (n - skipRequestedAt > SKIP_TIMEOUT_MS) {
-                if (!state.isPlaying) return "That's the end of ${playlist.name}."
-                skipRequestedAt = 0L // The skip didn't take, so try again.
+                skipRequestedAt = 0L // The skip didn't take, so the countdown will try again.
             }
             return null
         }
@@ -191,19 +330,22 @@ class SkipRunner(
         return null
     }
 
-    private suspend fun onNewTrack(state: PlaybackState, newTrack: Track) {
-        track = newTrack
+    private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
+        index = newIndex
         kept = false
         skipRequestedAt = 0L
+        val track = queue[newIndex].track
         Session.update {
             it.copy(
-                track = newTrack, kept = false, liked = false, addedTo = emptyList(),
-                heard = it.heard + 1, status = "",
+                track = track, kept = false, liked = false, addedTo = emptyList(),
+                position = newIndex + 1 + (config.startAt - 1).coerceAtLeast(0),
+                total = queue.size + (config.startAt - 1).coerceAtLeast(0),
+                status = "",
             )
         }
 
-        if (startPercent > 0 && newTrack.durationMs > 0) {
-            val target = newTrack.durationMs * startPercent / 100
+        if (startPercent > 0 && track.durationMs > 0) {
+            val target = track.durationMs * startPercent / 100
             if (state.progressMs < target - 3_000) attempt { client.seek(target) }
         }
 
@@ -216,14 +358,14 @@ class SkipRunner(
             pausedSince = n
         }
 
-        val liked = attempt { client.isInLibrary(newTrack.uri) } ?: false
+        val liked = attempt { client.isInLibrary(track.uri) } ?: false
         Session.update { it.copy(liked = liked) }
     }
 
     private fun publishCountdown() {
         val paused = pausedRemaining
         val leftMs = when {
-            track == null || kept || skipRequestedAt != 0L -> null
+            current == null || kept || skipRequestedAt != 0L -> null
             paused != null -> paused
             else -> (deadline - now()).coerceAtLeast(0)
         }
@@ -264,6 +406,19 @@ class SkipRunner(
 
     private fun now() = SystemClock.elapsedRealtime()
 
+    /** Runs [block], showing any error as the status instead of ending the session. */
+    private suspend fun guarded(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NotLoggedInException) {
+            throw e
+        } catch (e: Exception) {
+            status(e.message ?: "That didn't work. Try again.")
+        }
+    }
+
     private suspend fun <T> attempt(block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
@@ -276,10 +431,12 @@ class SkipRunner(
 
     private companion object {
         const val SPOTIFY_PACKAGE = "com.spotify.music"
+        /** How many songs Spotify gets at once. Spotify doesn't publish a limit, so this stays modest. */
+        const val BATCH_SIZE = 50
         const val POLL_MS = 5_000L
         const val FAST_POLL_MS = 1_500L
         const val START_TIMEOUT_MS = 20_000L
-        const val OFF_PLAYLIST_GRACE_MS = 6_000L
+        const val LOST_GRACE_MS = 6_000L
         const val SKIP_TIMEOUT_MS = 8_000L
         const val MIN_AFTER_RESUME_MS = 3_000L
         const val MAX_PAUSE_MS = 30 * 60_000L

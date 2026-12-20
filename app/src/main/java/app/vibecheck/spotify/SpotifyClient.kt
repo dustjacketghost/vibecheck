@@ -41,6 +41,16 @@ data class Track(
     val imageUrl: String? = null,
 )
 
+/** One song in a playlist, with what VibeCheck can sort by. */
+data class PlaylistEntry(
+    val track: Track,
+    /** Where it sits in the playlist, counting every item (0 = first). */
+    val position: Int,
+    val addedAt: String,
+    val album: String,
+    val releaseDate: String,
+)
+
 data class Device(
     val id: String,
     val name: String,
@@ -156,8 +166,56 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return result
     }
 
-    suspend fun addToPlaylist(playlistId: String, trackUri: String) {
-        call("POST", "/playlists/$playlistId/items", body = JSONObject().put("uris", JSONArray().put(trackUri)))
+    /** Every playable song in a playlist, in playlist order. Local files and unavailable songs are left out. */
+    suspend fun playlistEntries(playlistId: String): List<PlaylistEntry> {
+        val result = mutableListOf<PlaylistEntry>()
+        var position = 0
+        var next: String? = "$API/playlists/$playlistId/items?limit=100&additional_types=track"
+        while (next != null) {
+            val page = JSONObject(call("GET", next).orEmpty())
+            val items = page.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val entry = items.optJSONObject(i)
+                val here = position++
+                if (entry == null || entry.optBoolean("is_local")) continue
+                val obj = entry.optJSONObject("item") ?: entry.optJSONObject("track") ?: continue
+                val track = parseTrack(obj) ?: continue
+                val album = obj.optJSONObject("album")
+                result += PlaylistEntry(
+                    track = track,
+                    position = here,
+                    addedAt = entry.str("added_at").orEmpty(),
+                    album = album?.str("name").orEmpty(),
+                    releaseDate = album?.str("release_date").orEmpty(),
+                )
+            }
+            next = page.str("next")
+        }
+        return result
+    }
+
+    /** Adds a song to a playlist, at [position] if given, otherwise at the end. */
+    suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int? = null) {
+        val body = JSONObject().put("uris", JSONArray().put(trackUri))
+        if (position != null) body.put("position", position)
+        call("POST", "/playlists/$playlistId/items", body = body)
+    }
+
+    /** Removes a song from a playlist. Only works on playlists you own or collaborate on. */
+    suspend fun removeFromPlaylist(playlistId: String, trackUri: String) {
+        val body = JSONObject().put("items", JSONArray().put(JSONObject().put("uri", trackUri)))
+        call("DELETE", "/playlists/$playlistId/items", body = body)
+    }
+
+    /** Creates a private playlist for the current user. */
+    suspend fun createPlaylist(name: String, ownerId: String): Playlist {
+        val body = JSONObject()
+            .put("name", name)
+            .put("public", false)
+            .put("description", "Songs kept in VibeCheck")
+        val json = JSONObject(call("POST", "/me/playlists", body = body).orEmpty())
+        val id = json.getString("id")
+        return Playlist(id, json.str("uri") ?: "spotify:playlist:$id", json.str("name") ?: name, ownerId = ownerId)
     }
 
     /** Saves to Liked Songs. */
@@ -179,10 +237,10 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         }
     }
 
-    suspend fun play(deviceId: String, contextUri: String) {
+    /** Plays these songs in this order. */
+    suspend fun playTracks(deviceId: String, trackUris: List<String>) {
         val body = JSONObject()
-            .put("context_uri", contextUri)
-            .put("offset", JSONObject().put("position", 0))
+            .put("uris", JSONArray(trackUris))
             .put("position_ms", 0)
         call("PUT", "/me/player/play", mapOf("device_id" to deviceId), body)
     }

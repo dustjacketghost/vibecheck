@@ -41,6 +41,23 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_START, 0)
         set(value) = sp.edit { putInt(KEY_START, value) }
 
+    /** A SortOrder name. */
+    var sortOrder: String?
+        get() = sp.getString(KEY_SORT, null)
+        set(value) = sp.edit { putString(KEY_SORT, value) }
+
+    /** The playlist kept songs move to when cleaning up [playlistId], or null when clean-up is off. */
+    fun keepersFor(playlistId: String): String? = sp.getString("keepers_$playlistId", null)
+
+    fun setKeepersFor(playlistId: String, keepersId: String?) = sp.edit {
+        if (keepersId == null) remove("keepers_$playlistId") else putString("keepers_$playlistId", keepersId)
+    }
+
+    /** When VibeCheck last looked for an update (milliseconds since 1970). */
+    var lastUpdateCheck: Long
+        get() = sp.getLong(KEY_UPDATE_CHECK, 0L)
+        set(value) = sp.edit { putLong(KEY_UPDATE_CHECK, value) }
+
     val isLoggedIn: Boolean get() = refreshToken != null
 
     fun clearTokens() = sp.edit {
@@ -58,5 +75,7 @@ class Prefs(context: Context) {
         const val KEY_STATE = "pending_state"
         const val KEY_LISTEN = "listen_seconds"
         const val KEY_START = "start_percent"
+        const val KEY_SORT = "sort_order"
+        const val KEY_UPDATE_CHECK = "last_update_check"
     }
 }

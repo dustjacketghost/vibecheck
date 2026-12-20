@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -78,10 +81,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.Command
 import app.vibecheck.session.Session
-import app.vibecheck.session.SessionService
+import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionUi
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
+import app.vibecheck.update.UpdateInfo
+import app.vibecheck.update.Updater
 import kotlin.math.roundToInt
 
 private val CLIENT_ID_PATTERN = Regex("^[0-9a-fA-F]{32}$")
@@ -209,25 +214,34 @@ private fun LoginScreen(vm: MainViewModel) {
 private fun HomeScreen(vm: MainViewModel) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
-    var waitingToStart by remember { mutableStateOf<Playlist?>(null) }
+    var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
+    var setupFor by remember { mutableStateOf<Playlist?>(null) }
 
     // Ask for notification permission (Android 13+) so the Keep / Like / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        waitingToStart?.let { SessionService.start(context, it) }
+        waitingToStart?.let { vm.startSession(context, it) }
         waitingToStart = null
     }
-    fun begin(playlist: Playlist) {
+    fun begin(config: SessionConfig) {
+        setupFor = null
         val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needsPermission) {
-            waitingToStart = playlist
+            waitingToStart = config
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            SessionService.start(context, playlist)
+            vm.startSession(context, config)
         }
     }
 
-    LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
+    setupFor?.let { playlist ->
+        SessionSetupSheet(playlist, vm, onStart = { begin(it) }, onDismiss = { setupFor = null })
+    }
+
+    LaunchedEffect(Unit) {
+        if (vm.playlists.isEmpty()) vm.loadPlaylists()
+        vm.checkForUpdate()
+    }
     val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
 
     LazyColumn(
@@ -242,6 +256,7 @@ private fun HomeScreen(vm: MainViewModel) {
                 TextButton(onClick = vm::logOut) { Text("Log out") }
             }
         }
+        vm.update?.let { info -> item { UpdateCard(info, vm) } }
         item { SettingsCard(vm) }
         item {
             OutlinedTextField(
@@ -259,7 +274,7 @@ private fun HomeScreen(vm: MainViewModel) {
             }
         }
         items(shown, key = { it.id }) { playlist ->
-            PlaylistRow(playlist) { begin(playlist) }
+            PlaylistRow(playlist) { setupFor = playlist }
         }
         if (!vm.loading && vm.playlists.isEmpty()) {
             item {
@@ -293,7 +308,71 @@ private fun SettingsCard(vm: MainViewModel) {
                     )
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Version ${Updater.currentVersion}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { vm.checkForUpdate(force = true) }, enabled = !vm.checkingForUpdate) {
+                    Text(if (vm.checkingForUpdate) "Checking…" else "Check for updates")
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun UpdateCard(info: UpdateInfo, vm: MainViewModel) {
+    val context = LocalContext.current
+    var askForPermission by remember { mutableStateOf(false) }
+    val progress = vm.updateProgress
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Update available", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(info.title, style = MaterialTheme.typography.bodyMedium)
+            if (info.notes.isNotBlank()) {
+                Text(
+                    info.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (progress != null) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                Text("Downloading… ${(progress * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Button(onClick = {
+                    if (context.packageManager.canRequestPackageInstalls()) vm.installUpdate(context) else askForPermission = true
+                }) { Text("Update") }
+            }
+        }
+    }
+    if (askForPermission) {
+        AlertDialog(
+            onDismissRequest = { askForPermission = false },
+            title = { Text("Allow VibeCheck to install updates") },
+            text = {
+                Text(
+                    "Android needs your OK once before VibeCheck can install its own updates. " +
+                        "Turn on \"Allow from this source\" on the next screen, then come back and tap Update again."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    askForPermission = false
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                    )
+                }) { Text("Open settings") }
+            },
+            dismissButton = { TextButton(onClick = { askForPermission = false }) { Text("Not now") } },
+        )
     }
 }
 

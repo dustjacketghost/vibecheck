@@ -16,7 +16,6 @@ import androidx.core.content.ContextCompat
 import app.vibecheck.MainActivity
 import app.vibecheck.R
 import app.vibecheck.data.Prefs
-import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,11 +60,9 @@ class SessionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val id = intent.getStringExtra(EXTRA_ID)
-                val uri = intent.getStringExtra(EXTRA_URI)
-                val name = intent.getStringExtra(EXTRA_NAME) ?: "Playlist"
-                val count = intent.getIntExtra(EXTRA_COUNT, 0)
-                if (id != null && uri != null) startSession(Playlist(id, uri, name, trackCount = count)) else stopSelf()
+                val config = Session.pending
+                Session.pending = null
+                if (config != null) startSession(config) else stopSelf()
             }
             ACTION_KEEP -> Session.send(Command.Keep)
             ACTION_LIKE -> Session.send(Command.Like)
@@ -76,7 +73,8 @@ class SessionService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startSession(playlist: Playlist) {
+    private fun startSession(config: SessionConfig) {
+        val playlist = config.playlist
         runJob?.cancel()
         val prefs = Prefs(this)
         Session.update {
@@ -88,7 +86,7 @@ class SessionService : Service() {
         val runner = SkipRunner(
             context = applicationContext,
             client = SpotifyClient.get(this),
-            playlist = playlist,
+            config = config,
             listenMs = prefs.listenSeconds * 1000L,
             startPercent = prefs.startPercent,
         )
@@ -191,18 +189,9 @@ class SessionService : Service() {
         private const val ACTION_LIKE = "app.vibecheck.LIKE"
         private const val ACTION_SKIP = "app.vibecheck.SKIP"
         private const val ACTION_STOP = "app.vibecheck.STOP"
-        private const val EXTRA_ID = "playlist_id"
-        private const val EXTRA_URI = "playlist_uri"
-        private const val EXTRA_NAME = "playlist_name"
-        private const val EXTRA_COUNT = "playlist_count"
-
-        fun start(context: Context, playlist: Playlist) {
-            val intent = Intent(context, SessionService::class.java)
-                .setAction(ACTION_START)
-                .putExtra(EXTRA_ID, playlist.id)
-                .putExtra(EXTRA_URI, playlist.uri)
-                .putExtra(EXTRA_NAME, playlist.name)
-                .putExtra(EXTRA_COUNT, playlist.trackCount)
+        fun start(context: Context, config: SessionConfig) {
+            Session.pending = config
+            val intent = Intent(context, SessionService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(context, intent)
         }
 

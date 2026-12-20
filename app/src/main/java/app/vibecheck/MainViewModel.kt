@@ -1,6 +1,7 @@
 package app.vibecheck
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -9,10 +10,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vibecheck.data.Prefs
+import app.vibecheck.session.SessionConfig
+import app.vibecheck.session.SessionService
+import app.vibecheck.session.SortOrder
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
 import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.update.UpdateInfo
+import app.vibecheck.update.Updater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -40,7 +46,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Playlists you can add songs to: your own and collaborative ones. */
     val editablePlaylists: List<Playlist>
-        get() = playlists.filter { it.ownerId == myUserId || it.collaborative }
+        get() = playlists.filter { canEdit(it) }
+
+    fun canEdit(playlist: Playlist) = playlist.ownerId == myUserId || playlist.collaborative
+
+    var sortOrder by mutableStateOf(SortOrder.fromName(prefs.sortOrder))
+        private set
+
+    fun updateSortOrder(order: SortOrder) {
+        sortOrder = order
+        prefs.sortOrder = order.name
+    }
+
+    /** The keepers playlist last used when cleaning up [source], if it still exists. */
+    fun keepersFor(source: Playlist): Playlist? =
+        prefs.keepersFor(source.id)?.let { id -> playlists.firstOrNull { it.id == id } }
+
+    fun startSession(context: Context, config: SessionConfig) {
+        prefs.setKeepersFor(config.playlist.id, config.keepers?.id)
+        SessionService.start(context, config)
+    }
+
+    /** Makes a new private playlist for kept songs. */
+    fun createKeepersPlaylist(name: String, onCreated: (Playlist?) -> Unit) {
+        val owner = myUserId ?: return onCreated(null)
+        viewModelScope.launch {
+            try {
+                val created = client.createPlaylist(name, owner)
+                playlists = listOf(created) + playlists
+                onCreated(created)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "Couldn't create the playlist."
+                onCreated(null)
+            }
+        }
+    }
 
     fun saveClientId(id: String) {
         prefs.clientId = id
@@ -89,6 +131,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 message = e.message ?: "Couldn't load your playlists."
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    // ---------- App updates ----------
+
+    var update by mutableStateOf<UpdateInfo?>(null)
+        private set
+    /** Download progress from 0 to 1 while an update downloads, otherwise null. */
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    var checkingForUpdate by mutableStateOf(false)
+        private set
+
+    /** Looks for an update at most once a day, unless [force] is set (the Check for updates button). */
+    fun checkForUpdate(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (checkingForUpdate || (!force && now - prefs.lastUpdateCheck < 24 * 60 * 60 * 1000L)) return
+        viewModelScope.launch {
+            checkingForUpdate = true
+            try {
+                update = Updater.check()
+                prefs.lastUpdateCheck = now
+                if (force && update == null) message = "You're on the latest version."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (force) message = e.message ?: "Couldn't check for updates."
+            } finally {
+                checkingForUpdate = false
+            }
+        }
+    }
+
+    fun installUpdate(context: Context) {
+        val info = update ?: return
+        if (updateProgress != null) return
+        viewModelScope.launch {
+            updateProgress = 0f
+            try {
+                val apk = Updater.download(context, info) { updateProgress = it }
+                Updater.install(context, apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "The update didn't download."
+            } finally {
+                updateProgress = null
             }
         }
     }

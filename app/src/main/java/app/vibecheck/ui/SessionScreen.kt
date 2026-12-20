@@ -105,9 +105,10 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            val total = ui.playlist?.trackCount ?: 0
-            val position = if (total > 0) "${ui.heard} of $total" else "Heard ${ui.heard}"
-            Text("$position · ${ui.keptCount} kept", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (ui.total > 0) {
+                val position = if (ui.position > 0) "${ui.position} of ${ui.total}" else "${ui.total} songs"
+                Text("$position · ${ui.keptCount} kept", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
         }
 
         SwipeCard(
@@ -121,13 +122,13 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
             track == null -> ui.status
             ui.status.isNotBlank() -> ui.status
             ui.addedTo.isNotEmpty() -> "Added to ${ui.addedTo.joinToString()}"
-            else -> ""
+            else -> ui.lastAction.orEmpty()
         }
         if (note.isNotBlank()) {
             Text(
                 note,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (ui.addedTo.isNotEmpty() && ui.status.isBlank()) colors.secondary else colors.onSurface,
+                color = if (ui.status.isBlank() && track != null) colors.secondary else colors.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
@@ -151,13 +152,21 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 filled = true,
             ) { Session.send(Command.Keep) }
         }
-        Text(
-            "Swipe right to keep, left to skip",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-        )
+        Box(Modifier.fillMaxWidth().height(48.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
+            val undo = ui.undoLabel
+            if (undo != null) {
+                TextButton(onClick = { Session.send(Command.Undo) }) {
+                    Text(undo, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Text(
+                    "Swipe right to keep, left to skip",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 
     if (showAddTo) {

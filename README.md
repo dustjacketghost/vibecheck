@@ -2,7 +2,8 @@
 
 Speed-listen through a Spotify playlist. VibeCheck plays each song for a set number of seconds, then skips it, unless you decide to keep it.
 
-- **Pick a playlist** and VibeCheck starts it in the Spotify app on your phone.
+- **Pick a playlist**, then choose the order: playlist order, newest or oldest added, newest or oldest release, artist, title, album, shortest, longest or shuffle. You can also start partway through.
+- **Clean up as you go (optional):** skipped songs are removed from the playlist, and kept songs move to a playlist you choose, such as a new "Keepers" playlist. A kept song is only removed once it's safely in the other playlist. **Undo** puts the last song back where it was and plays it again. This works on playlists you own or collaborate on.
 - **Choose how long to listen** (5–60 seconds) and **where each song starts**: the beginning, 25% in, or the middle.
 - Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.**
 - **Keep** stops the countdown so the song plays through.
@@ -33,34 +34,36 @@ Spotify asks you to log in again every 6 months.
 
 ## Installing the app
 
-GitHub builds the APK every time code is pushed to `main`.
+Every push to `main` that's signed with the app's key (see below) becomes a release on the repository's **Releases** page.
 
-1. Open the repository's **Actions** tab, then the latest **Build APK** run.
-2. Download the **VibeCheck** file under **Artifacts** and unzip it to get `VibeCheck.apk`.
-3. Open the APK on your phone. Android will ask you to allow installs from that app the first time.
+1. Open the latest release under **Releases** and download the `VibeCheck-….apk` file on your phone.
+2. Open it. Android will ask you to allow installs from your browser or file manager the first time.
 
-To publish a version on the **Releases** page instead, push a tag that starts with `v`, for example `v0.1.0`. The APK will be attached to that release.
+### Updates
 
-### Updating without uninstalling (recommended)
+VibeCheck checks GitHub for a new release once a day, and you can tap **Check for updates** on the home screen. When there's one, tap **Update**. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
 
-Android only installs an update if it's signed with the same key as the version already on your phone. Without a saved key, each GitHub build gets a new throwaway key, so you'd have to uninstall VibeCheck (and log in again) before every update.
+### The signing key
 
-To fix that, make a signing key once on your computer:
+Android only installs an update over the app if both are signed with the same key. GitHub signs every build with the key stored in the repository's secrets, so updates install over the top with no uninstalling.
+
+Make the key once on your computer, somewhere outside this folder:
 
 ```bash
-keytool -genkeypair -v -keystore vibecheck.jks -alias vibecheck -keyalg RSA -keysize 2048 -validity 10000
+mkdir -p ~/Documents/VibeCheck-signing && cd ~/Documents/VibeCheck-signing
+keytool -genkeypair -v -keystore vibecheck.jks -alias vibecheck -keyalg RSA -keysize 4096 -validity 10000 -storetype PKCS12 -dname "CN=VibeCheck"
 ```
 
-Then, in the GitHub repository, open **Settings → Secrets and variables → Actions** and add these 4 repository secrets:
+Then, from this repository's folder, store it in GitHub. Each command without `--body` asks you to type the password:
 
-| Secret | Value |
-| --- | --- |
-| `VIBECHECK_KEYSTORE_BASE64` | The output of `base64 -i vibecheck.jks` |
-| `VIBECHECK_KEYSTORE_PASSWORD` | The keystore password you chose |
-| `VIBECHECK_KEY_ALIAS` | `vibecheck` |
-| `VIBECHECK_KEY_PASSWORD` | The key password you chose (the same as the keystore password unless you set a different one) |
+```bash
+base64 -i ~/Documents/VibeCheck-signing/vibecheck.jks | gh secret set VIBECHECK_KEYSTORE_BASE64
+gh secret set VIBECHECK_KEY_ALIAS --body vibecheck
+gh secret set VIBECHECK_KEYSTORE_PASSWORD
+gh secret set VIBECHECK_KEY_PASSWORD
+```
 
-Store `vibecheck.jks` and its password somewhere safe, and never commit them. The `.gitignore` already excludes `.jks` files. If the key is lost, the next update will need an uninstall.
+Use the same password for both. Keep `vibecheck.jks` and its password somewhere safe, such as a password manager, and never commit them. If the key is ever lost, the next update needs a one-time uninstall.
 
 ## How it works
 
