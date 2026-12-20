@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -159,19 +160,26 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 filled = true,
             ) { Session.send(Command.Keep) }
         }
-        Box(Modifier.fillMaxWidth().height(48.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             val undo = ui.undoLabel
-            if (undo != null) {
-                TextButton(onClick = { Session.send(Command.Undo) }) {
+            when {
+                undo != null -> TextButton(onClick = { Session.send(Command.Undo) }, modifier = Modifier.weight(1f, fill = false)) {
                     Text(undo, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            } else {
-                Text(
+                ui.secondsLeft == null -> Text(
                     "Swipe right to keep, left to skip",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+            }
+            // Shown while the countdown runs. The amount is set on the home screen.
+            if (ui.secondsLeft != null) {
+                OutlinedButton(onClick = vm::addTime) { Text("+${vm.extraSeconds}s") }
             }
         }
     }
@@ -331,7 +339,7 @@ private fun RingTimer(ui: SessionUi, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val fraction = when {
         ui.kept -> 1f
-        ui.secondsLeft != null -> ui.secondsLeft.toFloat() / ui.listenSeconds.coerceAtLeast(1)
+        ui.secondsLeft != null -> (ui.secondsLeft.toFloat() / ui.listenSeconds.coerceAtLeast(1)).coerceAtMost(1f)
         else -> 0f
     }
     val progress by animateFloatAsState(fraction, label = "ring")
