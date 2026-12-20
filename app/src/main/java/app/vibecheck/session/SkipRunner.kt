@@ -226,7 +226,11 @@ class SkipRunner(
         var finished: String? = null
         guarded {
             when (command) {
-                Command.Keep -> keep()
+                // Keep moves the song to the keepers playlist and goes straight on to the next one.
+                Command.Keep -> {
+                    keep()
+                    if (skipRequestedAt == 0L) finished = skip()
+                }
                 Command.Like -> {
                     client.saveToLibrary(entry.track.uri)
                     Session.update { it.copy(liked = true) }
