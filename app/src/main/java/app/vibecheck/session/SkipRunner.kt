@@ -12,6 +12,7 @@ import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
 import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -460,16 +461,23 @@ class SkipRunner(
     private fun isCountingDown() = current != null && !kept && pausedRemaining == null && skipRequestedAt == 0L
 
     /** Finds which of our songs Spotify is playing. Prefers the current one or later. */
-    private fun queueIndexOf(uri: String): Int? {
+    private fun queueIndexOf(track: Track): Int? {
         val range = batchStart until batchEnd
-        return range.firstOrNull { it >= index && queue[it].track.uri == uri }
-            ?: range.firstOrNull { queue[it].track.uri == uri }
+        return range.firstOrNull { it >= index && queue[it].track.uri == track.uri }
+            ?: range.firstOrNull { queue[it].track.uri == track.uri }
+            // Spotify sometimes plays another copy of a song (a different id for the same
+            // recording). Match those by title and artists, nearest first.
+            ?: range.firstOrNull { it >= index && sameSong(queue[it].track, track) }
+            ?: range.firstOrNull { sameSong(queue[it].track, track) }
     }
+
+    private fun sameSong(a: Track, b: Track) =
+        a.name.equals(b.name, ignoreCase = true) && a.artists.equals(b.artists, ignoreCase = true)
 
     /** Reacts to what Spotify says is playing. Returns a message if the session should end. */
     private suspend fun process(state: PlaybackState?): String? {
         val n = now()
-        val playing = state?.track?.let { queueIndexOf(it.uri) }
+        val playing = state?.track?.let { queueIndexOf(it) }
 
         if (state == null || playing == null) {
             // Still waiting for Spotify to start this batch.

@@ -308,7 +308,9 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
 
     /** Returns null when nothing is playing anywhere. */
     suspend fun playback(): PlaybackState? {
-        val text = call("GET", "/me/player")
+        // With a market, Spotify says which playlist song it swapped a regional copy in for
+        // (linked_from). Without one, the swapped-in copy looks like a different song.
+        val text = call("GET", "/me/player", mapOf("market" to "from_token"))
         if (text.isNullOrBlank()) return null
         val json = JSONObject(text)
         return PlaybackState(
