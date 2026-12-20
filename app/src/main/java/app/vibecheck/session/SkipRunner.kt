@@ -67,6 +67,7 @@ class SkipRunner(
     private var lostSince = 0L
     private var failures = 0
     private var batchStartedAt = 0L
+    private var retriedStart = false
 
     private val current: PlaylistEntry? get() = queue.getOrNull(index)
 
@@ -97,6 +98,12 @@ class SkipRunner(
                 ?: return "Couldn't find Spotify on your phone. Open Spotify, play any song for a moment, then try again."
             deviceId = device.id
             DebugLog.i("Playing on a ${device.type} (active: ${device.isActive})")
+            if (!device.isActive) {
+                // An idle phone often accepts a play request and then ignores it. Waking it first helps.
+                status("Waking up Spotify…")
+                attempt { client.transferPlayback(deviceId) }
+                delay(1_500)
+            }
             status("Starting ${playlist.name}…")
             playFrom(0)
 
@@ -123,6 +130,7 @@ class SkipRunner(
         client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
         batchStartedAt = now()
         lastPoll = batchStartedAt
+        retriedStart = false
     }
 
     // ---------- User actions ----------
@@ -299,7 +307,21 @@ class SkipRunner(
         if (state == null || playing == null) {
             // Still waiting for Spotify to start this batch.
             if (index < 0) {
-                return if (n - batchStartedAt > START_TIMEOUT_MS) "Spotify didn't start playing. Try again." else null
+                val waited = n - batchStartedAt
+                if (!retriedStart && waited > START_RETRY_MS) {
+                    // Spotify said yes but isn't playing. Wake the phone and ask once more.
+                    retriedStart = true
+                    DebugLog.e("Nothing playing ${waited / 1000} s after play (Spotify reports: ${describe(state)}); asking again")
+                    status("Nudging Spotify…")
+                    attempt { client.transferPlayback(deviceId) }
+                    client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
+                    return null
+                }
+                if (waited > START_TIMEOUT_MS) {
+                    DebugLog.e("Gave up waiting for Spotify to play (Spotify reports: ${describe(state)})")
+                    return "Spotify didn't start playing. Open Spotify, play any song for a moment, then try again."
+                }
+                return null
             }
             // The last song of this batch ended: hand Spotify the next batch.
             if (index == batchEnd - 1 && batchEnd < queue.size) {
@@ -427,6 +449,13 @@ class SkipRunner(
 
     // ---------- Helpers ----------
 
+    /** What Spotify says is playing, for the debug log. Song names are left out. */
+    private fun describe(state: PlaybackState?): String = when {
+        state == null -> "nothing"
+        state.track == null -> "no song, playing=${state.isPlaying}"
+        else -> "a song not in this session, playing=${state.isPlaying}, context=${state.contextUri ?: "none"}"
+    }
+
     private fun status(text: String) = Session.update { it.copy(status = text) }
 
     private fun now() = SystemClock.elapsedRealtime()
@@ -460,7 +489,8 @@ class SkipRunner(
         const val BATCH_SIZE = 50
         const val POLL_MS = 5_000L
         const val FAST_POLL_MS = 1_500L
-        const val START_TIMEOUT_MS = 20_000L
+        const val START_RETRY_MS = 8_000L
+        const val START_TIMEOUT_MS = 30_000L
         const val LOST_GRACE_MS = 6_000L
         const val SKIP_TIMEOUT_MS = 8_000L
         const val MIN_AFTER_RESUME_MS = 3_000L

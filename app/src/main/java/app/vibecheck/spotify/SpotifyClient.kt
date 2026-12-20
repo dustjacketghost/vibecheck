@@ -263,6 +263,12 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         }
     }
 
+    /** Makes [deviceId] the device Spotify plays on. Wakes up a phone that's been sitting idle. */
+    suspend fun transferPlayback(deviceId: String) {
+        val body = JSONObject().put("device_ids", JSONArray().put(deviceId)).put("play", false)
+        call("PUT", "/me/player", body = body)
+    }
+
     /** Plays these songs in this order. */
     suspend fun playTracks(deviceId: String, trackUris: List<String>) {
         val body = JSONObject()
