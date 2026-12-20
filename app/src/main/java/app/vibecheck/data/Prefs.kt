@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LISTEN, 20)
         set(value) = sp.edit { putInt(KEY_LISTEN, value) }
 
+    /** How many seconds the "+" button on the listening page adds to the countdown. */
+    var extraSeconds: Int
+        get() = sp.getInt("extra_seconds", 10)
+        set(value) = sp.edit { putInt("extra_seconds", value) }
+
     /** 0 = start each song from the beginning, otherwise jump this far in (percent). */
     var startPercent: Int
         get() = sp.getInt(KEY_START, 0)

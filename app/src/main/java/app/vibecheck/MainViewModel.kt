@@ -48,6 +48,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var startPercent by mutableIntStateOf(prefs.startPercent)
         private set
+    var extraSeconds by mutableIntStateOf(prefs.extraSeconds)
+        private set
 
     /** A one-time message for the snackbar. */
     var message by mutableStateOf<String?>(null)
@@ -248,6 +250,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.listenSeconds = seconds
         Session.send(Command.ChangeListen(seconds))
     }
+
+    fun updateExtraSeconds(seconds: Int) {
+        extraSeconds = seconds
+        prefs.extraSeconds = seconds
+    }
+
+    /** Gives the song playing now [extraSeconds] more before it's skipped. */
+    fun addTime() = Session.send(Command.AddTime(extraSeconds))
 
     fun updateStartPercent(percent: Int) {
         if (percent == startPercent) return

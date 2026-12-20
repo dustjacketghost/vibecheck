@@ -214,6 +214,10 @@ class SkipRunner(
             changeListen(command.seconds * 1000L)
             return null
         }
+        if (command is Command.AddTime) {
+            addTime(command.seconds * 1000L)
+            return null
+        }
         if (command is Command.ChangeStart) {
             guarded { changeStart(command.percent) }
             return null
@@ -236,7 +240,7 @@ class SkipRunner(
                 Command.SkipNow -> {
                     if (skipRequestedAt == 0L) finished = skip()
                 }
-                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart -> Unit
+                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime -> Unit
             }
             Unit
         }
@@ -256,6 +260,15 @@ class SkipRunner(
         } else {
             deadline = maxOf(deadline + delta, now() + MIN_AFTER_RESUME_MS)
         }
+        publishCountdown()
+    }
+
+    /** Gives the song playing now more time before it's skipped. */
+    private fun addTime(ms: Long) {
+        if (current == null || kept || skipRequestedAt != 0L) return
+        val paused = pausedRemaining
+        if (paused != null) pausedRemaining = paused + ms else deadline = maxOf(deadline, now()) + ms
+        DebugLog.i("Added ${ms / 1000} s to song ${index + 1}")
         publishCountdown()
     }
 

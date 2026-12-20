@@ -303,6 +303,16 @@ internal fun ListenSettings(vm: MainViewModel) {
             valueRange = 5f..60f,
             steps = 10,
         )
+        Text("The + button adds", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(5, 10, 15, 20, 25).forEach { seconds ->
+                FilterChip(
+                    selected = vm.extraSeconds == seconds,
+                    onClick = { vm.updateExtraSeconds(seconds) },
+                    label = { Text("${seconds}s") },
+                )
+            }
+        }
         Text("Start each song at", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0 to "Beginning", 25 to "25%", 50 to "Middle").forEach { (percent, label) ->

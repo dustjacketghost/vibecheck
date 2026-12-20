@@ -93,6 +93,8 @@ sealed interface Command {
     data class ChangeListen(val seconds: Int) : Command
     /** New start point, as a percent of each song. Jumps the song playing now there, too. */
     data class ChangeStart(val percent: Int) : Command
+    /** More time for the song playing now, in seconds. */
+    data class AddTime(val seconds: Int) : Command
 }
 
 /** Shared between the screen, the notification buttons and the background service. */
