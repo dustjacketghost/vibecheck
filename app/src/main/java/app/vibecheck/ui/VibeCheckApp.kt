@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.MainViewModel
+import app.vibecheck.data.DebugLog
 import app.vibecheck.session.Command
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
@@ -319,6 +320,8 @@ private fun SettingsCard(vm: MainViewModel) {
                     Text(if (vm.checkingForUpdate) "Checking…" else "Check for updates")
                 }
             }
+            val context = LocalContext.current
+            TextButton(onClick = { shareDebugLog(context) }) { Text("Share debug log") }
         }
     }
 }
@@ -432,4 +435,14 @@ internal fun AppTitle() {
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
     )
+}
+
+/** Opens the share sheet with the newest part of the debug log, so it can be sent or saved. */
+private fun shareDebugLog(context: android.content.Context) {
+    val log = DebugLog.read().takeLast(100_000).ifBlank { "The debug log is empty." }
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_SUBJECT, "VibeCheck debug log (${Updater.currentVersion})")
+        .putExtra(Intent.EXTRA_TEXT, log)
+    context.startActivity(Intent.createChooser(send, "Share debug log"))
 }
