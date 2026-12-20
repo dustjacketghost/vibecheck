@@ -49,6 +49,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Lets the share sheet attach a debug log file -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <service
             android:name=".session.SessionService"
             android:exported="false"
