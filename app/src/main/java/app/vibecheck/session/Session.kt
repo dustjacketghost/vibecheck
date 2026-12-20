@@ -89,6 +89,10 @@ sealed interface Command {
     data object Undo : Command
     data object Stop : Command
     data class AddTo(val playlist: Playlist) : Command
+    /** New listening time, in seconds. Applies to the song playing now, too. */
+    data class ChangeListen(val seconds: Int) : Command
+    /** New start point, as a percent of each song. Jumps the song playing now there, too. */
+    data class ChangeStart(val percent: Int) : Command
 }
 
 /** Shared between the screen, the notification buttons and the background service. */

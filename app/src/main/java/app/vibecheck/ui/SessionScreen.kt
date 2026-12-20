@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -86,6 +89,7 @@ private val Card = RoundedCornerShape(28.dp)
 internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
     val context = LocalContext.current
     var showAddTo by remember { mutableStateOf(false) }
+    var showQuickSettings by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
     val track = ui.track
     val colors = MaterialTheme.colorScheme
@@ -93,6 +97,9 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { AppTitle() }
+            IconButton(onClick = { showQuickSettings = true }) {
+                Icon(Icons.Filled.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
+            }
             TextButton(onClick = { SessionService.stop(context) }) { Text("Stop", color = colors.onSurfaceVariant) }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -171,6 +178,18 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 
     if (showAddTo) {
         AddToDialog(ui, vm, onDismiss = { showAddTo = false })
+    }
+    if (showQuickSettings) {
+        ModalBottomSheet(onDismissRequest = { showQuickSettings = false }) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ListenSettings(vm)
+                Text(
+                    "Changes apply to the song playing now. A new start point jumps the song there and restarts its countdown.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

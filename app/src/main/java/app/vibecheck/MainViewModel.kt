@@ -14,6 +14,8 @@ import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
+import app.vibecheck.session.Command
+import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SortOrder
@@ -241,12 +243,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateListenSeconds(seconds: Int) {
+        if (seconds == listenSeconds) return
         listenSeconds = seconds
         prefs.listenSeconds = seconds
+        Session.send(Command.ChangeListen(seconds))
     }
 
     fun updateStartPercent(percent: Int) {
+        if (percent == startPercent) return
         startPercent = percent
         prefs.startPercent = percent
+        Session.send(Command.ChangeStart(percent))
     }
 }

@@ -292,27 +292,35 @@ private fun HomeScreen(vm: MainViewModel) {
     }
 }
 
+/** How long each song plays and where it starts. Shown on the home screen and the listening page. */
+@Composable
+internal fun ListenSettings(vm: MainViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Listen for ${vm.listenSeconds} seconds, then skip", style = MaterialTheme.typography.titleMedium)
+        Slider(
+            value = vm.listenSeconds.toFloat(),
+            onValueChange = { vm.updateListenSeconds((it / 5f).roundToInt() * 5) },
+            valueRange = 5f..60f,
+            steps = 10,
+        )
+        Text("Start each song at", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0 to "Beginning", 25 to "25%", 50 to "Middle").forEach { (percent, label) ->
+                FilterChip(
+                    selected = vm.startPercent == percent,
+                    onClick = { vm.updateStartPercent(percent) },
+                    label = { Text(label) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsCard(vm: MainViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Listen for ${vm.listenSeconds} seconds, then skip", style = MaterialTheme.typography.titleMedium)
-            Slider(
-                value = vm.listenSeconds.toFloat(),
-                onValueChange = { vm.updateListenSeconds((it / 5f).roundToInt() * 5) },
-                valueRange = 5f..60f,
-                steps = 10,
-            )
-            Text("Start each song at", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Beginning", 25 to "25%", 50 to "Middle").forEach { (percent, label) ->
-                    FilterChip(
-                        selected = vm.startPercent == percent,
-                        onClick = { vm.updateStartPercent(percent) },
-                        label = { Text(label) },
-                    )
-                }
-            }
+            ListenSettings(vm)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Version ${Updater.currentVersion}",
