@@ -218,6 +218,8 @@ private fun HomeScreen(vm: MainViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
     var setupFor by remember { mutableStateOf<Playlist?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+    if (showHistory) HistorySheet(vm, onDismiss = { showHistory = false })
 
     // Ask for notification permission (Android 13+) so the Keep / Like / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -254,6 +256,7 @@ private fun HomeScreen(vm: MainViewModel) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { AppTitle() }
+                TextButton(onClick = { showHistory = true }) { Text("History") }
                 IconButton(onClick = vm::loadPlaylists) { Icon(Icons.Filled.Refresh, contentDescription = "Reload playlists") }
                 TextButton(onClick = vm::logOut) { Text("Log out") }
             }

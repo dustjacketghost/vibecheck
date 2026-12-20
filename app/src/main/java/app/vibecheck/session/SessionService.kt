@@ -16,8 +16,10 @@ import androidx.core.content.ContextCompat
 import app.vibecheck.MainActivity
 import app.vibecheck.R
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.SpotifyClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +45,7 @@ class SessionService : Service() {
     override fun onCreate() {
         super.onCreate()
         DebugLog.init(this)
+        SongHistory.init(this)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Listening sessions", NotificationManager.IMPORTANCE_LOW).apply {
@@ -108,6 +111,21 @@ class SessionService : Service() {
     private fun stopSession() {
         val runner = Session.runner ?: return stopSelf()
         DebugLog.i("Stop pressed")
+        if (runner.startedPlayback) {
+            // Stop means stop the music too. Runs outside the service's own scope, so it still
+            // finishes after the service shuts down, and a busy session can't hold it up.
+            val client = SpotifyClient.get(this)
+            backgroundScope.launch {
+                try {
+                    client.pause()
+                    DebugLog.i("Paused Spotify")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DebugLog.e("Couldn't pause Spotify", e)
+                }
+            }
+        }
         Session.send(Command.Stop)
         Session.update { it.copy(status = "Stopping…") }
         val job = runJob
@@ -210,6 +228,8 @@ class SessionService : Service() {
     }
 
     companion object {
+        /** For short requests that must outlive the service, like pausing Spotify on Stop. */
+        private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private const val CHANNEL_ID = "session"
         private const val NOTIFICATION_ID = 1
         private const val STOP_GRACE_MS = 3_000L

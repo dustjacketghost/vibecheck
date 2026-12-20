@@ -65,6 +65,8 @@ internal fun SessionSetupSheet(
     var sortMenuOpen by remember { mutableStateOf(false) }
     var keepersMenuOpen by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
+    val hasSavedSongs = remember(playlist.id) { vm.hasSavedSongs(playlist) }
+    var reloadSongs by remember(playlist.id) { mutableStateOf(false) }
 
     val total = playlist.trackCount
     val startAt = startAtText.toIntOrNull()
@@ -135,6 +137,21 @@ internal fun SessionSetupSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (hasSavedSongs) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reload songs from Spotify", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "VibeCheck saved this playlist's songs last time and reuses them while the playlist is unchanged. Turn this on if the songs look wrong.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = reloadSongs, onCheckedChange = { reloadSongs = it })
+                }
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Clean up as I go", style = MaterialTheme.typography.titleMedium)
@@ -204,7 +221,7 @@ internal fun SessionSetupSheet(
             }
 
             Button(
-                onClick = { onStart(SessionConfig(playlist, vm.sortOrder, startAt ?: 1, if (cleanUp) keepers else null)) },
+                onClick = { onStart(SessionConfig(playlist, vm.sortOrder, startAt ?: 1, if (cleanUp) keepers else null, reloadSongs)) },
                 enabled = canStart,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {

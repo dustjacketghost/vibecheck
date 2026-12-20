@@ -215,18 +215,30 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return result
     }
 
-    /** Adds a song to a playlist, at [position] if given, otherwise at the end. */
-    suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int? = null) {
+    /** The playlist's current version tag. It changes whenever the playlist does. */
+    suspend fun playlistSnapshot(playlistId: String): String? =
+        JSONObject(call("GET", "/playlists/$playlistId", mapOf("fields" to "snapshot_id")).orEmpty()).str("snapshot_id")
+
+    /**
+     * Adds a song to a playlist, at [position] if given, otherwise at the end.
+     * Returns the playlist's new version tag, if Spotify sent one.
+     */
+    suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int? = null): String? {
         val body = JSONObject().put("uris", JSONArray().put(trackUri))
         if (position != null) body.put("position", position)
-        call("POST", "/playlists/$playlistId/items", body = body)
+        return snapshotOf(call("POST", "/playlists/$playlistId/items", body = body))
     }
 
-    /** Removes a song from a playlist. Only works on playlists you own or collaborate on. */
-    suspend fun removeFromPlaylist(playlistId: String, trackUri: String) {
+    /**
+     * Removes a song from a playlist. Only works on playlists you own or collaborate on.
+     * Returns the playlist's new version tag, if Spotify sent one.
+     */
+    suspend fun removeFromPlaylist(playlistId: String, trackUri: String): String? {
         val body = JSONObject().put("items", JSONArray().put(JSONObject().put("uri", trackUri)))
-        call("DELETE", "/playlists/$playlistId/items", body = body)
+        return snapshotOf(call("DELETE", "/playlists/$playlistId/items", body = body))
     }
+
+    private fun snapshotOf(text: String?): String? = runCatching { JSONObject(text.orEmpty()).str("snapshot_id") }.getOrNull()
 
     /** Creates a private playlist for the current user. */
     suspend fun createPlaylist(name: String, ownerId: String): Playlist {
@@ -275,6 +287,10 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
             .put("uris", JSONArray(trackUris))
             .put("position_ms", 0)
         call("PUT", "/me/player/play", mapOf("device_id" to deviceId), body)
+    }
+
+    suspend fun pause() {
+        call("PUT", "/me/player/pause")
     }
 
     suspend fun seek(positionMs: Long) {

@@ -52,6 +52,8 @@ data class SessionConfig(
     val startAt: Int,
     /** When set, skipped songs are removed from [playlist] and kept songs move here. */
     val keepers: Playlist?,
+    /** Load the songs from Spotify even if a saved copy looks up to date. */
+    val reloadSongs: Boolean = false,
 )
 
 /** What the screen and the notification show during a listening session. */
