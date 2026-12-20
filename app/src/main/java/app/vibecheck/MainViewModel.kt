@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.Prefs
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
+    private val playlistCache = PlaylistCache(app)
     private val client = SpotifyClient.get(app)
 
     var clientId by mutableStateOf(prefs.clientId)
@@ -110,8 +112,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** True when the songs of [playlist] are saved on the phone from an earlier session. */
+    fun hasSavedSongs(playlist: Playlist) = playlistCache.has(playlist.id)
+
     fun logOut() {
         prefs.clearTokens()
+        playlistCache.clearAll()
         loggedIn = false
         playlists = emptyList()
         myUserId = null

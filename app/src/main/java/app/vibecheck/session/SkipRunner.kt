@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.PlaylistCache
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
@@ -48,6 +49,11 @@ class SkipRunner(
     /** Playlist positions (as loaded) of songs VibeCheck has taken out, so Undo can put them back in place. */
     private val removedPositions = sortedSetOf<Int>()
 
+    /** Every song as loaded, in playlist order, and the version tag of the copy saved on the phone. */
+    private val cache = PlaylistCache(context)
+    private var allEntries: List<PlaylistEntry> = emptyList()
+    private var savedSnapshot: String? = null
+
     private class Decision(
         val index: Int,
         val entry: PlaylistEntry,
@@ -71,6 +77,11 @@ class SkipRunner(
 
     private val current: PlaylistEntry? get() = queue.getOrNull(index)
 
+    /** True once VibeCheck has asked Spotify to play, so Stop knows to pause the music. */
+    @Volatile
+    var startedPlayback = false
+        private set
+
     fun send(command: Command) {
         commands.trySend(command)
     }
@@ -79,10 +90,7 @@ class SkipRunner(
     suspend fun run(): String {
         try {
             DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, start at ${config.startAt}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
-            status("Loading songs…")
-            val all = client.playlistEntries(playlist.id) { loaded, total ->
-                if (total > 0) status("Loading songs… $loaded of $total")
-            }
+            val all = loadSongs()
             queue = config.sort.sort(all).drop((config.startAt - 1).coerceAtLeast(0))
             if (queue.isEmpty()) {
                 return if (all.isEmpty() && playlist.trackCount > 0) {
@@ -120,6 +128,58 @@ class SkipRunner(
         }
     }
 
+    /**
+     * The playlist's songs: the copy saved on the phone if the playlist hasn't changed since,
+     * otherwise loaded from Spotify and saved for next time.
+     */
+    private suspend fun loadSongs(): List<PlaylistEntry> {
+        status("Checking ${playlist.name}…")
+        val snapshot = attempt { client.playlistSnapshot(playlist.id) }
+        val saved = if (snapshot != null && !config.reloadSongs) cache.load(playlist.id, snapshot) else null
+        val all = if (saved != null) {
+            DebugLog.i("Using ${saved.size} saved songs; the playlist hasn't changed")
+            saved
+        } else {
+            DebugLog.i(
+                when {
+                    config.reloadSongs -> "Reloading songs, as asked"
+                    snapshot == null -> "Couldn't get the playlist's version; loading songs"
+                    cache.has(playlist.id) -> "The playlist changed since songs were saved; loading songs"
+                    else -> "No saved songs yet; loading songs"
+                }
+            )
+            status("Loading songs…")
+            val loaded = client.playlistEntries(playlist.id) { done, total ->
+                if (total > 0) status("Loading songs… $done of $total")
+            }
+            if (snapshot != null && loaded.isNotEmpty()) cache.save(playlist.id, snapshot, loaded) else cache.delete(playlist.id)
+            loaded
+        }
+        allEntries = all
+        savedSnapshot = snapshot.takeIf { all.isNotEmpty() }
+        return all
+    }
+
+    /**
+     * After VibeCheck removes or puts back a song, updates the saved copy to match, under the
+     * playlist's new version tag. Without a new tag the saved copy is dropped, so the next
+     * session loads fresh.
+     */
+    private suspend fun updateSavedSongs(newSnapshot: String?) {
+        if (savedSnapshot == null) return
+        if (newSnapshot == null) {
+            savedSnapshot = null
+            cache.delete(playlist.id)
+            return
+        }
+        savedSnapshot = newSnapshot
+        val removed = removedPositions.toList()
+        val remaining = allEntries
+            .filter { it.position !in removedPositions }
+            .map { e -> e.copy(position = e.position - removed.count { it < e.position }) }
+        cache.save(playlist.id, newSnapshot, remaining)
+    }
+
     /** Hands Spotify the next batch of songs, starting at queue index [from]. */
     private suspend fun playFrom(from: Int) {
         batchStart = from
@@ -127,6 +187,7 @@ class SkipRunner(
         index = -1
         skipRequestedAt = 0L
         lostSince = 0L
+        startedPlayback = true
         client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
         batchStartedAt = now()
         lastPoll = batchStartedAt
@@ -213,9 +274,10 @@ class SkipRunner(
                     }
                 }
                 // A kept song only leaves the playlist once it's safely in the keepers playlist.
-                client.removeFromPlaylist(playlist.id, entry.track.uri)
+                val snapshot = client.removeFromPlaylist(playlist.id, entry.track.uri)
                 removed = true
                 removedPositions += entry.position
+                updateSavedSongs(snapshot)
                 action = "“${entry.track.name}” " + if (kept) "moved to ${keepers.name}" else "removed from ${playlist.name}"
             } catch (e: CancellationException) {
                 throw e
@@ -246,7 +308,7 @@ class SkipRunner(
         if (d.removedFromPlaylist) {
             removedPositions -= d.entry.position
             val position = d.entry.position - removedPositions.count { it < d.entry.position }
-            client.addToPlaylist(playlist.id, d.entry.track.uri, position)
+            updateSavedSongs(client.addToPlaylist(playlist.id, d.entry.track.uri, position))
         }
         if (d.addedToKeepers && keepers != null) {
             if (keepers.isLikedSongs) {
