@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import app.vibecheck.MainActivity
 import app.vibecheck.R
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.SpotifyClient
 import kotlinx.coroutines.CancellationException
@@ -44,6 +45,7 @@ class SessionService : Service() {
     override fun onCreate() {
         super.onCreate()
         DebugLog.init(this)
+        SongHistory.init(this)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Listening sessions", NotificationManager.IMPORTANCE_LOW).apply {

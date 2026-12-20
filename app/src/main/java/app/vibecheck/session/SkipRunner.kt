@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.HistoryItem
+import app.vibecheck.data.SongHistory
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
@@ -11,6 +13,8 @@ import app.vibecheck.spotify.PlaybackState
 import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.SpotifyClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,6 +64,8 @@ class SkipRunner(
         val kept: Boolean,
         val removedFromPlaylist: Boolean,
         val addedToKeepers: Boolean,
+        /** The History list item for this decision, so Undo can take it back out. */
+        val historyTime: Long,
     )
     private var lastDecision: Decision? = null
     private val decided = mutableSetOf<Int>()
@@ -291,7 +297,22 @@ class SkipRunner(
                 }
             }
         }
-        lastDecision = Decision(index, entry, kept, removed, addedToKeepers)
+        val historyTime = System.currentTimeMillis()
+        val item = HistoryItem(
+            time = historyTime,
+            trackUri = entry.track.uri,
+            trackName = entry.track.name,
+            artists = entry.track.artists,
+            imageUrl = entry.track.imageUrl,
+            sourceId = playlist.id,
+            sourceName = playlist.name,
+            kept = kept,
+            keepersName = if (kept) keepers?.name else null,
+            removed = removed,
+            position = if (removed) entry.position - removedPositions.count { it < entry.position } else null,
+        )
+        withContext(Dispatchers.IO) { SongHistory.add(item) }
+        lastDecision = Decision(index, entry, kept, removed, addedToKeepers, historyTime)
         Session.update {
             it.copy(
                 lastAction = action,
@@ -305,6 +326,7 @@ class SkipRunner(
         val d = lastDecision ?: return
         lastDecision = null
         Session.update { it.copy(undoLabel = null, lastAction = null) }
+        withContext(Dispatchers.IO) { SongHistory.remove(d.historyTime) }
         if (d.removedFromPlaylist) {
             removedPositions -= d.entry.position
             val position = d.entry.position - removedPositions.count { it < d.entry.position }

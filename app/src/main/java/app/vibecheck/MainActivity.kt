@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.SongHistory
 import app.vibecheck.ui.VibeCheckApp
 import app.vibecheck.ui.VibeTheme
 
@@ -16,6 +17,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugLog.init(this)
+        SongHistory.init(this)
         enableEdgeToEdge()
         // Only on a fresh start, so rotating the phone doesn't replay an old login link.
         if (savedInstanceState == null) handleLoginRedirect(intent)

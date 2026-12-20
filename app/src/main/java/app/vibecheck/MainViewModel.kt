@@ -9,7 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.vibecheck.data.DebugLog
+import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
@@ -18,10 +21,13 @@ import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
 import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.spotify.SpotifyException
 import app.vibecheck.update.UpdateInfo
 import app.vibecheck.update.Updater
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
@@ -112,12 +118,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The last 100 songs kept or skipped, newest first. Refreshed with [loadHistory]. */
+    var history by mutableStateOf<List<HistoryItem>>(emptyList())
+        private set
+    /** The History item being put back right now, if any. */
+    var restoring by mutableStateOf<Long?>(null)
+        private set
+
+    fun loadHistory() {
+        viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
+    }
+
+    /** Puts a removed song back into the playlist it came from, where it was if possible. */
+    fun putBack(item: HistoryItem) {
+        if (restoring != null || !item.removed || item.restored) return
+        restoring = item.time
+        viewModelScope.launch {
+            try {
+                try {
+                    client.addToPlaylist(item.sourceId, item.trackUri, item.position)
+                } catch (e: SpotifyException) {
+                    // The playlist may be shorter now than when the song was taken out. Add it at the end.
+                    if (item.position == null || e.status != 400) throw e
+                    client.addToPlaylist(item.sourceId, item.trackUri)
+                }
+                // The saved copy of that playlist doesn't have this song, so load it fresh next time.
+                playlistCache.delete(item.sourceId)
+                withContext(Dispatchers.IO) { SongHistory.markRestored(item.time) }
+                DebugLog.i("Put a song back from History")
+                message = "Put “${item.trackName}” back in ${item.sourceName}"
+                history = withContext(Dispatchers.IO) { SongHistory.all() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e("Couldn't put a song back from History", e)
+                message = e.message ?: "Couldn't put the song back."
+            } finally {
+                restoring = null
+            }
+        }
+    }
+
     /** True when the songs of [playlist] are saved on the phone from an earlier session. */
     fun hasSavedSongs(playlist: Playlist) = playlistCache.has(playlist.id)
 
     fun logOut() {
         prefs.clearTokens()
         playlistCache.clearAll()
+        SongHistory.clear()
+        history = emptyList()
         loggedIn = false
         playlists = emptyList()
         myUserId = null
