@@ -37,6 +37,22 @@ object DebugLog {
         file?.takeIf { it.exists() }?.readText().orEmpty()
     }
 
+    /** Writes a copy of the log to a .txt file that can be shared. Older shared copies are deleted first. */
+    fun exportFile(context: Context): File {
+        val dir = File(context.cacheDir, "shared-logs").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val stamp = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())
+        val file = File(dir, "vibecheck-log-$stamp.txt")
+        val text = buildString {
+            append("VibeCheck debug log, version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})\n")
+            append("Saved ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())}\n\n")
+            append("---- Log ----\n")
+            append(read().ifBlank { "The debug log is empty.\n" })
+        }
+        file.writeText(text)
+        return file
+    }
+
     private fun write(level: String, message: String, error: Throwable?) {
         if (level == "E") Log.e(TAG, message, error) else Log.i(TAG, message)
         val f = file ?: return

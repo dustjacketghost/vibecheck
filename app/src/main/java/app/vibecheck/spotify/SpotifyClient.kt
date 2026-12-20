@@ -263,6 +263,12 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         }
     }
 
+    /** Makes [deviceId] the device Spotify plays on. Wakes up a phone that's been sitting idle. */
+    suspend fun transferPlayback(deviceId: String) {
+        val body = JSONObject().put("device_ids", JSONArray().put(deviceId)).put("play", false)
+        call("PUT", "/me/player", body = body)
+    }
+
     /** Plays these songs in this order. */
     suspend fun playTracks(deviceId: String, trackUris: List<String>) {
         val body = JSONObject()
@@ -299,6 +305,12 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         } ?: o.optJSONObject("show")?.str("name").orEmpty()
         val images = o.optJSONObject("album")?.optJSONArray("images") ?: o.optJSONArray("images")
         val imageUrl = images?.optJSONObject(0)?.str("url")
+        // When Spotify swaps in another copy of a song (for example, a regional version), "linked_from"
+        // names the copy that's actually in the playlist. Use that, so VibeCheck recognizes the song.
+        val linked = o.optJSONObject("linked_from")
+        linked?.str("uri")?.let { uri ->
+            return Track(linked.str("id") ?: id, uri, o.str("name") ?: "Unknown song", artists, o.optLong("duration_ms"), imageUrl)
+        }
         return Track(id, o.str("uri") ?: "spotify:track:$id", o.str("name") ?: "Unknown song", artists, o.optLong("duration_ms"), imageUrl)
     }
 

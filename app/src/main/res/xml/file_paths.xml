@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folders other apps may read through VibeCheck's file provider: only shared debug logs. -->
+<paths>
+    <cache-path name="logs" path="shared-logs/" />
+</paths>

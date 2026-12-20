@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.DebugLog
@@ -437,12 +438,16 @@ internal fun AppTitle() {
     )
 }
 
-/** Opens the share sheet with the newest part of the debug log, so it can be sent or saved. */
+/** Opens the share sheet with the debug log attached as a .txt file. */
 private fun shareDebugLog(context: android.content.Context) {
-    val log = DebugLog.read().takeLast(100_000).ifBlank { "The debug log is empty." }
+    val file = DebugLog.exportFile(context)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_SUBJECT, "VibeCheck debug log (${Updater.currentVersion})")
-        .putExtra(Intent.EXTRA_TEXT, log)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        // Lets the app picked in the share sheet read the file.
+        .apply { clipData = android.content.ClipData.newRawUri("", uri) }
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, "Share debug log"))
 }
