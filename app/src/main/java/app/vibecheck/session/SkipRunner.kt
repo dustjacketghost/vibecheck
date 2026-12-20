@@ -34,8 +34,8 @@ class SkipRunner(
     private val context: Context,
     private val client: SpotifyClient,
     private val config: SessionConfig,
-    private val listenMs: Long,
-    private val startPercent: Int,
+    private var listenMs: Long,
+    private var startPercent: Int,
 ) {
     private val playlist = config.playlist
     private val keepers = config.keepers
@@ -208,6 +208,14 @@ class SkipRunner(
             guarded { undo() }
             return null
         }
+        if (command is Command.ChangeListen) {
+            changeListen(command.seconds * 1000L)
+            return null
+        }
+        if (command is Command.ChangeStart) {
+            guarded { changeStart(command.percent) }
+            return null
+        }
         val entry = current ?: return null
         var finished: String? = null
         guarded {
@@ -226,11 +234,44 @@ class SkipRunner(
                 Command.SkipNow -> {
                     if (skipRequestedAt == 0L) finished = skip()
                 }
-                Command.Undo, Command.Stop -> Unit
+                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart -> Unit
             }
             Unit
         }
         return finished
+    }
+
+    /** Changes how long each song plays. The song playing now gets more or less time to match. */
+    private fun changeListen(newMs: Long) {
+        val delta = newMs - listenMs
+        listenMs = newMs
+        Session.update { it.copy(listenSeconds = (newMs / 1000).toInt()) }
+        DebugLog.i("Listen time changed to ${newMs / 1000} s")
+        if (current == null || kept || skipRequestedAt != 0L) return
+        val paused = pausedRemaining
+        if (paused != null) {
+            pausedRemaining = (paused + delta).coerceAtLeast(MIN_AFTER_RESUME_MS)
+        } else {
+            deadline = maxOf(deadline + delta, now() + MIN_AFTER_RESUME_MS)
+        }
+        publishCountdown()
+    }
+
+    /** Changes where songs start. The song playing now jumps there and its countdown starts over. */
+    private suspend fun changeStart(percent: Int) {
+        startPercent = percent
+        DebugLog.i("Start point changed to $percent%")
+        val entry = current ?: return
+        if (kept || skipRequestedAt != 0L) return
+        val duration = entry.track.durationMs
+        if (duration <= 0) return
+        client.seek(duration * percent / 100)
+        if (pausedRemaining != null) {
+            pausedRemaining = listenMs
+        } else {
+            deadline = now() + listenMs
+        }
+        publishCountdown()
     }
 
     private suspend fun keep() {
