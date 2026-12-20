@@ -78,6 +78,8 @@ class SkipRunner(
     private var skipRequestedAt = 0L
     private var lostSince = 0L
     private var failures = 0
+    /** True once VibeCheck has taken back over from Spotify during the current song. */
+    private var recoveredThisSong = false
     private var batchStartedAt = 0L
     private var retriedStart = false
 
@@ -302,6 +304,8 @@ class SkipRunner(
     /** Records a keep or skip and, with clean-up on, tidies the playlists. */
     private suspend fun decide(entry: PlaylistEntry, kept: Boolean) {
         if (!decided.add(index)) return
+        val timer = !kept && current == entry && isCountingDown() && now() >= deadline
+        DebugLog.i("Song ${index + 1}: " + if (kept) "kept" else if (timer) "skipped when the timer ran out" else "skipped by you")
         var addedToKeepers = false
         var removed = false
         var action: String? = null
@@ -455,6 +459,19 @@ class SkipRunner(
             }
             if (lostSince == 0L) lostSince = n
             if (n - lostSince < LOST_GRACE_MS) return null
+            // Spotify moved on to a song that isn't ours, for example one from its own Up Next
+            // queue. Take back over once per song before giving up.
+            val other = state?.track
+            if (other != null && !recoveredThisSong) {
+                recoveredThisSong = true
+                val target = if (skipRequestedAt != 0L || index in decided) index + 1 else index
+                DebugLog.e("Spotify is playing ${other.uri} (context ${state?.contextUri ?: "none"}), not a song from this session; going back to song ${target + 1}")
+                if (target >= queue.size) return "That's every song. You kept ${Session.ui.value.keptCount}."
+                status("Spotify wandered off. Getting back on track…")
+                playFrom(target)
+                return null
+            }
+            DebugLog.e("Ending: Spotify reports ${other?.uri ?: "no song"} (context ${state?.contextUri ?: "none"})")
             return when {
                 index == queue.size - 1 -> "That's every song. You kept ${Session.ui.value.keptCount}."
                 state == null || state.track == null -> "Spotify stopped playing, so VibeCheck stopped too."
@@ -504,6 +521,7 @@ class SkipRunner(
 
     private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
         index = newIndex
+        recoveredThisSong = false
         kept = false
         skipRequestedAt = 0L
         val track = queue[newIndex].track
