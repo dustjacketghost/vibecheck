@@ -1,0 +1,62 @@
+package app.vibecheck.data
+
+import android.content.Context
+import androidx.core.content.edit
+
+/** Everything VibeCheck remembers. It stays on the phone and is never uploaded anywhere. */
+class Prefs(context: Context) {
+    private val sp = context.applicationContext.getSharedPreferences("vibecheck", Context.MODE_PRIVATE)
+
+    var clientId: String?
+        get() = sp.getString(KEY_CLIENT_ID, null)
+        set(value) = sp.edit { putString(KEY_CLIENT_ID, value) }
+
+    var accessToken: String?
+        get() = sp.getString(KEY_ACCESS, null)
+        set(value) = sp.edit { putString(KEY_ACCESS, value) }
+
+    var refreshToken: String?
+        get() = sp.getString(KEY_REFRESH, null)
+        set(value) = sp.edit { putString(KEY_REFRESH, value) }
+
+    var expiresAtMs: Long
+        get() = sp.getLong(KEY_EXPIRES, 0L)
+        set(value) = sp.edit { putLong(KEY_EXPIRES, value) }
+
+    /** Saved between tapping "Connect Spotify" and Spotify sending the user back. */
+    var pendingVerifier: String?
+        get() = sp.getString(KEY_VERIFIER, null)
+        set(value) = sp.edit { putString(KEY_VERIFIER, value) }
+
+    var pendingState: String?
+        get() = sp.getString(KEY_STATE, null)
+        set(value) = sp.edit { putString(KEY_STATE, value) }
+
+    var listenSeconds: Int
+        get() = sp.getInt(KEY_LISTEN, 20)
+        set(value) = sp.edit { putInt(KEY_LISTEN, value) }
+
+    /** 0 = start each song from the beginning, otherwise jump this far in (percent). */
+    var startPercent: Int
+        get() = sp.getInt(KEY_START, 0)
+        set(value) = sp.edit { putInt(KEY_START, value) }
+
+    val isLoggedIn: Boolean get() = refreshToken != null
+
+    fun clearTokens() = sp.edit {
+        remove(KEY_ACCESS)
+        remove(KEY_REFRESH)
+        remove(KEY_EXPIRES)
+    }
+
+    private companion object {
+        const val KEY_CLIENT_ID = "client_id"
+        const val KEY_ACCESS = "access_token"
+        const val KEY_REFRESH = "refresh_token"
+        const val KEY_EXPIRES = "expires_at"
+        const val KEY_VERIFIER = "pending_verifier"
+        const val KEY_STATE = "pending_state"
+        const val KEY_LISTEN = "listen_seconds"
+        const val KEY_START = "start_percent"
+    }
+}

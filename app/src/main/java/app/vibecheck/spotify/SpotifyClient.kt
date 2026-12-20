@@ -1,0 +1,298 @@
+package app.vibecheck.spotify
+
+import android.content.Context
+import app.vibecheck.data.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+class NotLoggedInException : Exception("Please connect Spotify again.")
+
+class SpotifyException(val status: Int, val reason: String?, message: String) : Exception(message)
+
+data class Playlist(
+    val id: String,
+    val uri: String,
+    val name: String,
+    val ownerId: String = "",
+    val ownerName: String = "",
+    val collaborative: Boolean = false,
+    val trackCount: Int = 0,
+)
+
+data class Track(
+    val id: String,
+    val uri: String,
+    val name: String,
+    val artists: String,
+    val durationMs: Long,
+    /** Album art (or podcast art), largest size first. Null if Spotify has none. */
+    val imageUrl: String? = null,
+)
+
+data class Device(
+    val id: String,
+    val name: String,
+    val type: String,
+    val isActive: Boolean,
+    val isRestricted: Boolean,
+)
+
+data class PlaybackState(
+    val isPlaying: Boolean,
+    val progressMs: Long,
+    val track: Track?,
+    val contextUri: String?,
+)
+
+/** A small Spotify Web API client. One shared instance, so token refreshes never overlap. */
+class SpotifyClient private constructor(private val prefs: Prefs) {
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+    private val tokenLock = Mutex()
+
+    // ---------- Login tokens ----------
+
+    suspend fun exchangeCode(code: String, verifier: String) {
+        val clientId = prefs.clientId ?: throw NotLoggedInException()
+        val form = FormBody.Builder()
+            .add("grant_type", "authorization_code")
+            .add("code", code)
+            .add("redirect_uri", SpotifyAuth.REDIRECT_URI)
+            .add("client_id", clientId)
+            .add("code_verifier", verifier)
+            .build()
+        tokenLock.withLock { saveTokens(postToken(form)) }
+    }
+
+    private suspend fun accessToken(forceRefresh: Boolean): String = tokenLock.withLock {
+        val current = prefs.accessToken
+        if (!forceRefresh && current != null && System.currentTimeMillis() < prefs.expiresAtMs - 60_000) {
+            return@withLock current
+        }
+        val refresh = prefs.refreshToken ?: throw NotLoggedInException()
+        val clientId = prefs.clientId ?: throw NotLoggedInException()
+        val form = FormBody.Builder()
+            .add("grant_type", "refresh_token")
+            .add("refresh_token", refresh)
+            .add("client_id", clientId)
+            .build()
+        try {
+            saveTokens(postToken(form))
+        } catch (e: NotLoggedInException) {
+            prefs.clearTokens()
+            throw e
+        }
+        prefs.accessToken ?: throw NotLoggedInException()
+    }
+
+    private suspend fun postToken(form: FormBody): JSONObject {
+        val request = Request.Builder().url(TOKEN_URL).post(form).build()
+        val (code, text) = withContext(Dispatchers.IO) {
+            http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+        }
+        val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+        if (code !in 200..299) {
+            when (json.str("error")) {
+                "invalid_grant" -> throw NotLoggedInException()
+                "invalid_client" -> throw SpotifyException(
+                    code, "invalid_client",
+                    "Spotify didn't recognize this app. Check the Client ID and that the Redirect URI is exactly ${SpotifyAuth.REDIRECT_URI}."
+                )
+            }
+            throw SpotifyException(code, json.str("error"), json.str("error_description") ?: "Spotify login failed ($code).")
+        }
+        return json
+    }
+
+    private fun saveTokens(json: JSONObject) {
+        prefs.accessToken = json.getString("access_token")
+        // Spotify doesn't always send a new refresh token. When it does, the old one stops working.
+        json.str("refresh_token")?.let { prefs.refreshToken = it }
+        prefs.expiresAtMs = System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000
+    }
+
+    // ---------- Library and playlists ----------
+
+    suspend fun currentUserId(): String = JSONObject(call("GET", "/me").orEmpty()).getString("id")
+
+    suspend fun playlists(): List<Playlist> {
+        val result = mutableListOf<Playlist>()
+        var next: String? = "$API/me/playlists?limit=50"
+        while (next != null) {
+            val page = JSONObject(call("GET", next).orEmpty())
+            val items = page.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val p = items.optJSONObject(i) ?: continue
+                val id = p.str("id") ?: continue
+                val owner = p.optJSONObject("owner")
+                val count = (p.optJSONObject("items") ?: p.optJSONObject("tracks"))?.optInt("total") ?: 0
+                result += Playlist(
+                    id = id,
+                    uri = p.str("uri") ?: "spotify:playlist:$id",
+                    name = p.str("name") ?: "Untitled playlist",
+                    ownerId = owner?.str("id").orEmpty(),
+                    ownerName = owner?.str("display_name").orEmpty(),
+                    collaborative = p.optBoolean("collaborative"),
+                    trackCount = count,
+                )
+            }
+            next = page.str("next")
+        }
+        return result
+    }
+
+    suspend fun addToPlaylist(playlistId: String, trackUri: String) {
+        call("POST", "/playlists/$playlistId/items", body = JSONObject().put("uris", JSONArray().put(trackUri)))
+    }
+
+    /** Saves to Liked Songs. */
+    suspend fun saveToLibrary(trackUri: String) {
+        call("PUT", "/me/library", mapOf("uris" to trackUri))
+    }
+
+    suspend fun isInLibrary(trackUri: String): Boolean =
+        JSONArray(call("GET", "/me/library/contains", mapOf("uris" to trackUri)).orEmpty()).optBoolean(0)
+
+    // ---------- Playback (needs Spotify Premium) ----------
+
+    suspend fun devices(): List<Device> {
+        val list = JSONObject(call("GET", "/me/player/devices").orEmpty()).optJSONArray("devices") ?: return emptyList()
+        return (0 until list.length()).mapNotNull { i ->
+            val d = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = d.str("id") ?: return@mapNotNull null
+            Device(id, d.optString("name"), d.optString("type"), d.optBoolean("is_active"), d.optBoolean("is_restricted"))
+        }
+    }
+
+    suspend fun play(deviceId: String, contextUri: String) {
+        val body = JSONObject()
+            .put("context_uri", contextUri)
+            .put("offset", JSONObject().put("position", 0))
+            .put("position_ms", 0)
+        call("PUT", "/me/player/play", mapOf("device_id" to deviceId), body)
+    }
+
+    suspend fun seek(positionMs: Long) {
+        call("PUT", "/me/player/seek", mapOf("position_ms" to positionMs.toString()))
+    }
+
+    suspend fun next() {
+        call("POST", "/me/player/next")
+    }
+
+    /** Returns null when nothing is playing anywhere. */
+    suspend fun playback(): PlaybackState? {
+        val text = call("GET", "/me/player")
+        if (text.isNullOrBlank()) return null
+        val json = JSONObject(text)
+        return PlaybackState(
+            isPlaying = json.optBoolean("is_playing"),
+            progressMs = json.optLong("progress_ms"),
+            track = json.optJSONObject("item")?.let { parseTrack(it) },
+            contextUri = json.optJSONObject("context")?.str("uri"),
+        )
+    }
+
+    private fun parseTrack(o: JSONObject): Track? {
+        val id = o.str("id") ?: return null // local files have no id
+        val artists = o.optJSONArray("artists")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.str("name") }.joinToString(", ")
+        } ?: o.optJSONObject("show")?.str("name").orEmpty()
+        val images = o.optJSONObject("album")?.optJSONArray("images") ?: o.optJSONArray("images")
+        val imageUrl = images?.optJSONObject(0)?.str("url")
+        return Track(id, o.str("uri") ?: "spotify:track:$id", o.str("name") ?: "Unknown song", artists, o.optLong("duration_ms"), imageUrl)
+    }
+
+    // ---------- Plumbing ----------
+
+    private suspend fun call(
+        method: String,
+        path: String,
+        query: Map<String, String> = emptyMap(),
+        body: JSONObject? = null,
+    ): String? {
+        val url = (if (path.startsWith("https://")) path else API + path).toHttpUrl().newBuilder()
+            .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }
+            .build()
+        var forceRefresh = false
+        var attempt = 0
+        while (true) {
+            attempt++
+            val token = accessToken(forceRefresh)
+            val requestBody = when {
+                body != null -> body.toString().toRequestBody(JSON_TYPE)
+                method == "GET" -> null
+                else -> ByteArray(0).toRequestBody(null)
+            }
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .method(method, requestBody)
+                .build()
+            val (code, text, retryAfter) = withContext(Dispatchers.IO) {
+                http.newCall(request).execute().use { r ->
+                    Triple(r.code, r.body?.string(), r.header("Retry-After")?.toLongOrNull())
+                }
+            }
+            if (code in 200..299) return text
+
+            val error = parseError(code, text)
+            when {
+                code == 401 && !forceRefresh -> forceRefresh = true
+                // Spotify asks us to slow down. A daily quota error is not worth retrying.
+                code == 429 && error.reason != "QUOTA_EXCEEDED" && attempt < 3 && (retryAfter ?: 0L) <= 30L ->
+                    delay((retryAfter ?: 2L) * 1000L)
+                code >= 500 && attempt < 3 -> delay(1000L * attempt)
+                else -> throw error
+            }
+        }
+    }
+
+    private fun parseError(code: Int, text: String?): SpotifyException {
+        val json = runCatching { JSONObject(text.orEmpty()) }.getOrNull()
+        val err = json?.optJSONObject("error")
+        val reason = err?.str("reason")
+        val raw = err?.str("message") ?: json?.str("error_description") ?: json?.str("error")
+        val message = when {
+            reason == "PREMIUM_REQUIRED" -> "Spotify Premium is needed so VibeCheck can control playback."
+            reason == "NO_ACTIVE_DEVICE" -> "Spotify isn't open on your phone. Open Spotify, then try again."
+            code == 429 -> "Spotify says VibeCheck is making too many requests. Wait a bit and try again."
+            code == 403 -> "Spotify refused that request" + (raw?.let { ": $it" } ?: ".")
+            else -> raw ?: "Spotify error ($code)."
+        }
+        return SpotifyException(code, reason, message)
+    }
+
+    companion object {
+        private const val API = "https://api.spotify.com/v1"
+        private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
+        private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        @Volatile
+        private var instance: SpotifyClient? = null
+
+        fun get(context: Context): SpotifyClient =
+            instance ?: synchronized(this) {
+                instance ?: SpotifyClient(Prefs(context)).also { instance = it }
+            }
+    }
+}
+
+/** Like optString, but gives null instead of "" or "null" for missing values. */
+internal fun JSONObject.str(key: String): String? =
+    if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
