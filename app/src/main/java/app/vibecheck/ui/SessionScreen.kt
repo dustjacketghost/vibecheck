@@ -358,7 +358,7 @@ private fun RingTimer(ui: SessionUi, modifier: Modifier = Modifier) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when {
-                ui.kept -> Icon(Lucide.Check, contentDescription = "Kept", tint = colors.secondary, modifier = Modifier.size(32.dp))
+                ui.kept -> Icon(Lucide.Kept, contentDescription = "Kept", tint = colors.secondary, modifier = Modifier.size(32.dp))
                 ui.secondsLeft != null -> {
                     Text("${ui.secondsLeft}", fontSize = 28.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
                     Text(if (ui.paused) "paused" else "sec", fontSize = 11.sp, color = colors.onSurfaceVariant, lineHeight = 12.sp)

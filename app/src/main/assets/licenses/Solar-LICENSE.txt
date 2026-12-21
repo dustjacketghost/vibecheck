@@ -1,0 +1,9 @@
+Solar icon set by 480 Design
+https://www.figma.com/community/file/1166831539721848736
+
+Licensed under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+VibeCheck uses these icons from this set: alt-arrow-down-linear, heart-bold, list-plus-linear.
+Changes: each icon was converted from SVG to an Android vector drawing and is
+drawn in one color. No other changes were made.

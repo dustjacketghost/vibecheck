@@ -1,0 +1,9 @@
+Font Awesome Free icons by Fonticons, Inc.
+https://fontawesome.com
+
+Licensed under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+VibeCheck uses these icons from this set: clock-rotate-left, right-from-bracket, headphones-simple, undo, download (Font Awesome 7 Solid).
+Changes: each icon was converted from SVG to an Android vector drawing and is
+drawn in one color. No other changes were made.
