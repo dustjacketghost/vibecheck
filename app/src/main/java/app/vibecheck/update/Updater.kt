@@ -11,6 +11,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -20,8 +21,12 @@ import kotlin.coroutines.coroutineContext
 /** A newer VibeCheck published as a GitHub release. */
 data class UpdateInfo(
     val build: Int,
-    val title: String,
-    val notes: String,
+    /** Such as 0.2.19. */
+    val version: String,
+    /** What's new since the installed version, one short line each. */
+    val changes: List<String>,
+    /** The download's size, or 0 if GitHub didn't say. */
+    val bytes: Long,
     val apkUrl: String,
     /** From GitHub's asset digest. The download must match it. */
     val sha256: String?,
@@ -38,6 +43,7 @@ object Updater {
 
     /** This build's number. GitHub builds use the Actions run number; local builds are 1. */
     val currentBuild: Int get() = BuildConfig.VERSION_CODE
+    val versionName: String get() = BuildConfig.VERSION_NAME
     val currentVersion: String get() = "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
 
     private val http = OkHttpClient.Builder()
@@ -47,19 +53,9 @@ object Updater {
 
     /** Returns the latest release if it's newer than this build, otherwise null. */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("https://api.github.com/repos/$REPO/releases/latest")
-            .header("Accept", "application/vnd.github+json")
-            .build()
-        val text = http.newCall(request).execute().use { r ->
-            if (r.code == 404) return@withContext null // No releases yet
-            if (!r.isSuccessful) throw IllegalStateException("GitHub said ${r.code} when checking for updates.")
-            r.body?.string().orEmpty()
-        }
-        val json = JSONObject(text)
-        // Tags look like v0.1.0-12, where 12 is the build number.
-        val build = Regex("""-(\d+)$""").find(json.optString("tag_name"))?.groupValues?.get(1)?.toIntOrNull()
-            ?: return@withContext null
+        val json = JSONObject(fetch("releases/latest") ?: return@withContext null) // null: no releases yet
+        val tag = json.optString("tag_name")
+        val build = buildOf(tag) ?: return@withContext null
         if (build <= currentBuild) return@withContext null
 
         val assets = json.optJSONArray("assets") ?: return@withContext null
@@ -75,12 +71,60 @@ object Updater {
 
         UpdateInfo(
             build = build,
-            title = json.optString("name").ifBlank { "Build $build" },
-            notes = json.optString("body").take(1_500),
+            version = tag.removePrefix("v").substringBeforeLast('-'),
+            changes = changesSinceThisBuild(json),
+            bytes = apk.optLong("size"),
             apkUrl = url,
             sha256 = sha256,
         )
     }
+
+    /** GitHub's answer for a path in this repository, or null if there's nothing there. */
+    private fun fetch(path: String): String? {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/$REPO/$path")
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        return http.newCall(request).execute().use { r ->
+            if (r.code == 404) return null
+            if (!r.isSuccessful) throw IllegalStateException("GitHub said ${r.code} when checking for updates.")
+            r.body?.string().orEmpty()
+        }
+    }
+
+    /** Tags look like v0.1.0-12, where 12 is the build number. */
+    private fun buildOf(tag: String): Int? = Regex("""-(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** What changed in every release newer than this build, newest first. Falls back to only the [latest] one. */
+    private fun changesSinceThisBuild(latest: JSONObject): List<String> {
+        val releases = try {
+            val all = JSONArray(fetch("releases?per_page=30") ?: "[]")
+            (0 until all.length()).mapNotNull { all.optJSONObject(it) }
+                .filter { !it.optBoolean("draft") && !it.optBoolean("prerelease") }
+                .mapNotNull { release -> buildOf(release.optString("tag_name"))?.let { it to release } }
+                .filter { (build, _) -> build > currentBuild }
+                .sortedByDescending { (build, _) -> build }
+                .map { (_, release) -> release }
+        } catch (e: Exception) {
+            emptyList() // The list is a nicety. The update still works without it.
+        }
+        return releases.ifEmpty { listOf(latest) }.flatMap { readableChanges(it.optString("body")) }.distinct()
+    }
+
+    /**
+     * GitHub writes notes as "* Title (0.2.19) by @name in https://...". This keeps only the titles.
+     */
+    private fun readableChanges(notes: String): List<String> = notes.lines()
+        .map { it.trim() }
+        .filter { it.startsWith("* ") && "made their first contribution" !in it }
+        .map { line ->
+            line.removePrefix("* ")
+                .replace(Regex("""\s+by @\S+ in https://\S+$"""), "")
+                .replace("[skip ci]", "")
+                .replace(Regex("""\s*\(v?\d+(\.\d+)+\)"""), "")
+                .trim()
+        }
+        .filter { it.isNotEmpty() }
 
     /** Downloads the update into the app's cache, reporting progress from 0 to 1. */
     suspend fun download(context: Context, update: UpdateInfo, onProgress: (Float) -> Unit): File =

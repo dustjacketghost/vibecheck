@@ -43,6 +43,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** What Settings shows after checking for updates by hand. */
+enum class UpdateCheck { NONE, UP_TO_DATE, FAILED }
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val playlistCache = PlaylistCache(app)
@@ -606,8 +609,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Download progress from 0 to 1 while an update downloads, otherwise null. */
     var updateProgress by mutableStateOf<Float?>(null)
         private set
+    /** Why the last download didn't finish, shown where the Update button is. */
+    var updateProblem by mutableStateOf<String?>(null)
+        private set
     var checkingForUpdate by mutableStateOf(false)
         private set
+    /** The answer to the last tap on Check for updates in Settings. */
+    var updateCheck by mutableStateOf(UpdateCheck.NONE)
+        private set
+    var updateCheckProblem by mutableStateOf("")
+        private set
+
+    fun clearUpdateCheck() {
+        updateCheck = UpdateCheck.NONE
+    }
 
     /**
      * Looks for an update each time the app opens. A check within the last minute is reused so
@@ -621,12 +636,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             checkingForUpdate = true
             try {
                 update = Updater.check()
+                updateProblem = null
                 prefs.lastUpdateCheck = now
-                if (force && update == null) message = "You're on the latest version."
+                updateCheck = if (force && update == null) UpdateCheck.UP_TO_DATE else UpdateCheck.NONE
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (force) message = e.message ?: "Couldn't check for updates."
+                DebugLog.i("Checking for updates failed: ${e.javaClass.simpleName}")
+                if (force) {
+                    updateCheckProblem = updateProblemText(e)
+                    updateCheck = UpdateCheck.FAILED
+                }
             } finally {
                 checkingForUpdate = false
             }
@@ -638,18 +658,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (updateProgress != null) return
         viewModelScope.launch {
             updateProgress = 0f
+            updateProblem = null
             try {
                 val apk = Updater.download(context, info) { updateProgress = it }
                 Updater.install(context, apk)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = e.message ?: "The update didn't download."
+                DebugLog.i("The update to build ${info.build} failed: ${e.javaClass.simpleName}")
+                updateProblem = updateProblemText(e)
             } finally {
                 updateProgress = null
             }
         }
     }
+
+    /** The updater's own messages are written to be read; anything else is almost always the connection. */
+    private fun updateProblemText(e: Exception): String =
+        (e as? IllegalStateException)?.message ?: "Check your connection."
 
     fun updateListenSeconds(seconds: Int) {
         if (seconds == listenSeconds) return
