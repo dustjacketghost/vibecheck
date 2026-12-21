@@ -133,9 +133,9 @@ private sealed interface HistoryLine {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () -> Unit, onDismiss: () -> Unit) {
-    LaunchedEffect(Unit) { vm.loadHistory() }
+    LaunchedEffect(Unit) { vm.historyPage.loadHistory() }
     // Songs keep being kept and skipped while this is open during a session.
-    LaunchedEffect(Unit) { SongHistory.sessionChanges.drop(1).collect { vm.refreshHistory() } }
+    LaunchedEffect(Unit) { SongHistory.sessionChanges.drop(1).collect { vm.historyPage.refreshHistory() } }
     val listening = session.running
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -148,7 +148,7 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () 
             BottomSheetDefaults.windowInsets.let { if (listening) it.exclude(WindowInsets.navigationBars) else it }
         },
     ) {
-        val view = HistoryView.entries.firstOrNull { it.name == vm.historyView } ?: HistoryView.LIST
+        val view = HistoryView.entries.firstOrNull { it.name == vm.historyPage.historyView } ?: HistoryView.LIST
         var opened by remember { mutableStateOf<Long?>(null) }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +157,7 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () 
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                ViewToggle(view) { vm.updateHistoryView(it.name) }
+                ViewToggle(view) { vm.historyPage.updateHistoryView(it.name) }
             }
             Text(
                 "Every song you've kept or skipped. Removed one by mistake? Put it back.",
@@ -176,17 +176,17 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () 
                 ChoiceChip(selected = filter == f, label = f.label, onClick = { filter = f })
             }
         }
-        val shown = vm.history.filter { filter.matches(it) }
+        val shown = vm.historyPage.history.filter { filter.matches(it) }
         val context = LocalContext.current
         val snackbar = remember { SnackbarHostState() }
-        LaunchedEffect(vm.historyNotice) {
-            val notice = vm.historyNotice ?: return@LaunchedEffect
+        LaunchedEffect(vm.historyPage.historyNotice) {
+            val notice = vm.historyPage.historyNotice ?: return@LaunchedEffect
             val result = snackbar.showSnackbar(
                 notice.text,
                 actionLabel = if (notice.undo != null) "Undo" else null,
                 duration = SnackbarDuration.Short,
             )
-            if (vm.historyNotice === notice) vm.historyNotice = null
+            if (vm.historyPage.historyNotice === notice) vm.historyPage.historyNotice = null
             if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
         }
         Box(Modifier.weight(1f, fill = false)) {
@@ -216,12 +216,12 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () 
                             is HistoryLine.Header -> SectionHeader(line.text)
                             is HistoryLine.Song -> HistoryRow(
                                 line.item,
-                                working = vm.restoring == line.item.time,
-                                busy = vm.restoring != null,
-                                onPlay = if (listening) null else ({ vm.playAgain(context, line.item) }),
-                                onPutBack = { vm.putBack(line.item) },
-                                onKeep = { vm.keepAfterAll(line.item) },
-                                onUndoKeep = { vm.undoKeep(line.item) },
+                                working = vm.historyPage.restoring == line.item.time,
+                                busy = vm.historyPage.restoring != null,
+                                onPlay = if (listening) null else ({ vm.historyPage.playAgain(context, line.item) }),
+                                onPutBack = { vm.historyPage.putBack(line.item) },
+                                onKeep = { vm.historyPage.keepAfterAll(line.item) },
+                                onUndoKeep = { vm.historyPage.undoKeep(line.item) },
                             )
                         }
                     }
@@ -237,16 +237,16 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () 
             })
         }
         // A song tapped in the cover wall or timeline, with the same icons as the list.
-        vm.history.firstOrNull { it.time == opened }?.let { item ->
+        vm.historyPage.history.firstOrNull { it.time == opened }?.let { item ->
             SongDialog(
                 item,
-                working = vm.restoring == item.time,
-                busy = vm.restoring != null,
+                working = vm.historyPage.restoring == item.time,
+                busy = vm.historyPage.restoring != null,
                 onDismiss = { opened = null },
-                onPlay = if (listening) null else ({ opened = null; vm.playAgain(context, item) }),
-                onPutBack = { opened = null; vm.putBack(item) },
-                onKeep = { opened = null; vm.keepAfterAll(item) },
-                onUndoKeep = { opened = null; vm.undoKeep(item) },
+                onPlay = if (listening) null else ({ opened = null; vm.historyPage.playAgain(context, item) }),
+                onPutBack = { opened = null; vm.historyPage.putBack(item) },
+                onKeep = { opened = null; vm.historyPage.keepAfterAll(item) },
+                onUndoKeep = { opened = null; vm.historyPage.undoKeep(item) },
             )
         }
     }

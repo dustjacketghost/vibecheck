@@ -70,11 +70,16 @@ jobs:
       # Runs whole sessions against a pretend Spotify: clean-up, Undo and the songs saved on the phone.
       # If any of them fails, nothing is built or released.
       - name: Run the automatic tests
-        run: ./gradlew testReleaseUnitTest
+        run: ./gradlew testDebugUnitTest
 
       # Android's own checker for common mistakes. Errors stop the build; warnings are only listed.
       - name: Check the code (lint)
         run: ./gradlew lintRelease
+
+      # Lint's findings, written into this log so they can be read without downloading anything.
+      - name: Show what lint found
+        if: always()
+        run: cat app/build/reports/lint-results-release.txt 2>/dev/null || echo "Lint didn't get as far as writing its report."
 
       - name: Build
         env:

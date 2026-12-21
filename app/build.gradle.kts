@@ -55,8 +55,6 @@ android {
     lint {
         // The build check runs lint as its own step, so it isn't run a second time while building.
         checkReleaseBuilds = false
-        // Problems are written out in the build's log, where they can be read without downloading anything.
-        textReport = true
     }
 
     testOptions {

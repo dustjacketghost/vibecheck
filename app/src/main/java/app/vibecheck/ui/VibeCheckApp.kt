@@ -143,7 +143,7 @@ fun VibeCheckApp(vm: MainViewModel) {
         session.finishedMessage?.let {
             Session.update { s -> s.copy(finishedMessage = null) }
             // History covers the bottom of the screen, so it shows the message itself when it's open.
-            if (showHistory) vm.historyNotice = HistoryNotice(it) else snackbar.showSnackbar(it)
+            if (showHistory) vm.historyPage.historyNotice = HistoryNotice(it) else snackbar.showSnackbar(it)
         }
     }
 
@@ -329,7 +329,7 @@ private fun HomeScreen(
         }
     }
     // Look for an update each time the app is opened or brought back to the front.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkForUpdate() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.updates.checkForUpdate() }
 
     val listening = session.running
     if (page == Page.SETTINGS) {
@@ -354,7 +354,7 @@ private fun HomeScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = { onOpenPage(Page.HISTORY) }) { Icon(Lucide.History, contentDescription = "History") }
             }
-            vm.update?.let { info -> UpdateBar(info, vm, listening) }
+            vm.updates.update?.let { info -> UpdateBar(info, vm, listening) }
         }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),

@@ -118,7 +118,7 @@ Every build on GitHub first runs the tests in `app/src/test`. They play whole se
 To run them yourself:
 
 ```bash
-./gradlew testReleaseUnitTest lintRelease
+./gradlew testDebugUnitTest lintRelease
 ```
 
 Built with Kotlin, Jetpack Compose, OkHttp, Coil (for album art) and Room (for History and Stats).
