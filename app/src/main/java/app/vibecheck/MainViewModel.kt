@@ -39,6 +39,7 @@ import app.vibecheck.ui.Accent
 import app.vibecheck.widget.VibeCheckWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -324,7 +325,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var statsBytes by mutableStateOf(0L)
         private set
-    private var genresLookedUp = false
+    /** True while genres are being looked up. */
+    var findingGenres by mutableStateOf(false)
+        private set
+    private var genreJob: Job? = null
 
     fun updateStatsPeriod(period: StatsPeriod) {
         statsPeriod = period
@@ -342,7 +346,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.hiddenStats = hiddenStats
     }
 
-    /** Works out the Stats page for the chosen time span, then looks up any missing genres once per visit. */
+    /** Works out the Stats page for the chosen time span, then looks up any missing genres. */
     fun loadStats() {
         val period = statsPeriod
         viewModelScope.launch {
@@ -356,10 +360,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 message = "Couldn't work out your stats: ${e.message}"
                 return@launch
             }
-            if (!genresLookedUp && "GENRES" !in hiddenStats) {
-                genresLookedUp = true
-                lookUpGenres()
-            }
+            if (genreJob?.isActive != true && "GENRES" !in hiddenStats) genreJob = viewModelScope.launch { lookUpGenres() }
         }
     }
 
@@ -372,23 +373,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         StatsReport.build(period, rows, times, genres, now)
     }
 
-    /** Asks Spotify for the genres of songs that don't have them yet, a few hundred at a time. */
+    /**
+     * Looks up the genres of songs that don't have them yet, a few songs at a time, since
+     * MusicBrainz only allows one request a second. The page fills in after each batch.
+     */
     private suspend fun lookUpGenres() {
-        var found = 0
+        findingGenres = true
         try {
-            for (round in 1..5) {
-                val n = withContext(Dispatchers.IO) { ListenStats.fetchGenres(client) }
-                found += n
-                if (n == 0) break
+            // Up to 1,000 songs a go. Any left over are picked up the next time Stats opens.
+            for (round in 1..50) {
+                if (withContext(Dispatchers.IO) { ListenStats.fetchGenres(client) } == 0) break
+                genreNote = null
+                val period = statsPeriod
+                val report = buildStats(period)
+                if (period == statsPeriod) statsReport = report
             }
             genreNote = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             DebugLog.e("Couldn't look up genres", e)
-            genreNote = "Spotify didn't share genres: ${e.message}"
+            genreNote = "Genres can't be looked up right now. ${e.message}"
+        } finally {
+            findingGenres = false
         }
-        if (found > 0) statsReport = buildStats(statsPeriod)
     }
 
     fun clearStats() {

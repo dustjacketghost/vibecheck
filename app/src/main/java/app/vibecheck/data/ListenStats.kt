@@ -70,11 +70,15 @@ data class Listen(
     val fromHistory: Boolean = false,
 )
 
-/** The genres Spotify lists for a song's artists, saved so each song is only looked up once. */
+/**
+ * Genres, saved so they aren't looked up every time. Holds a row for each song (its artists'
+ * genres together) and a row for each artist, so an artist's next song needs no new lookup.
+ */
 @Entity(tableName = "track_genres")
 data class TrackGenres(
+    /** A song's Spotify address, or an artist's ("spotify:artist:..."). */
     @PrimaryKey val trackUri: String,
-    /** Separated by "|". Empty when Spotify lists none. */
+    /** Separated by "|". Empty when none are listed. */
     val genres: String,
     val fetchedAt: Long,
 )
@@ -104,16 +108,24 @@ interface ListenDao {
     suspend fun deleteAll()
 
     @Query(
-        "SELECT DISTINCT trackUri FROM listens WHERE trackUri LIKE 'spotify:track:%' " +
-            "AND trackUri NOT IN (SELECT trackUri FROM track_genres) LIMIT :limit"
+        "SELECT trackUri FROM listens WHERE trackUri LIKE 'spotify:track:%' " +
+            "AND trackUri NOT IN (SELECT trackUri FROM track_genres WHERE genres != '' OR fetchedAt >= :retryBefore) " +
+            "GROUP BY trackUri ORDER BY MAX(startedAt) DESC LIMIT :limit"
     )
-    suspend fun songsWithoutGenres(limit: Int): List<String>
+    suspend fun songsWithoutGenres(retryBefore: Long, limit: Int): List<String>
+
+    /** The saved rows for these artists, leaving out blanks old enough to look up again. */
+    @Query("SELECT * FROM track_genres WHERE trackUri IN (:uris) AND (genres != '' OR fetchedAt >= :retryBefore)")
+    suspend fun savedGenres(uris: List<String>, retryBefore: Long): List<TrackGenres>
 
     @Query("SELECT * FROM track_genres")
     suspend fun genres(): List<TrackGenres>
 
     @Upsert
     suspend fun saveGenres(items: List<TrackGenres>)
+
+    @Query("DELETE FROM track_genres WHERE genres = ''")
+    suspend fun deleteBlankGenres()
 
     @Query("DELETE FROM track_genres")
     suspend fun deleteGenres()
@@ -135,6 +147,8 @@ object ListenStats {
     @Volatile
     private var db: StatsDatabase? = null
     private val opening = Mutex()
+    private const val ARTIST_URI = "spotify:artist:"
+    private const val RETRY_BLANKS_MS = 30 * 86_400_000L
 
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
@@ -170,7 +184,7 @@ object ListenStats {
     suspend fun times(): List<Long> = dao().times()
 
     suspend fun genres(): Map<String, List<String>> =
-        dao().genres().associate { it.trackUri to it.genres.split('|').filter { g -> g.isNotBlank() } }
+        dao().genres().associate { it.trackUri to it.list() }
 
     suspend fun clear() {
         dao().deleteAll()
@@ -178,27 +192,52 @@ object ListenStats {
     }
 
     /**
-     * Looks up genres for up to [limit] songs that don't have them yet. Returns how many songs
-     * were looked up, or throws if Spotify refused.
+     * Looks up genres for up to [limit] songs that don't have them yet, most recently heard first.
+     * Returns how many songs were looked up, or throws if Spotify or MusicBrainz couldn't answer.
+     * Each artist is saved as soon as it's found, so stopping part-way loses nothing.
      */
-    suspend fun fetchGenres(client: SpotifyClient, limit: Int = 200): Int {
+    suspend fun fetchGenres(client: SpotifyClient, limit: Int = 20): Int {
         val dao = dao()
-        val uris = dao.songsWithoutGenres(limit)
+        forgetSpotifyBlanks(dao)
+        // Artists with no genres are asked about again after a while, in case someone has added some.
+        val retryBefore = System.currentTimeMillis() - RETRY_BLANKS_MS
+        val uris = dao.songsWithoutGenres(retryBefore, limit)
         if (uris.isEmpty()) return 0
-        val trackIds = uris.map { it.substringAfterLast(':') }
-        val artistsByTrack = client.trackArtistIds(trackIds)
-        val genresByArtist = client.artistGenres(artistsByTrack.values.flatten().distinct())
+        val artistsByTrack = client.trackArtistIds(uris.map { it.substringAfterLast(':') })
+        val artistIds = artistsByTrack.values.flatten().distinct()
+        val genresByArtist = dao.savedGenres(artistIds.map { ARTIST_URI + it }, retryBefore)
+            .associate { it.trackUri.removePrefix(ARTIST_URI) to it.list() }
+            .toMutableMap()
+        val missing = artistIds.filter { it !in genresByArtist }
+        val matches = if (missing.isEmpty()) emptyMap() else MusicBrainz.artistIds(missing)
+        for (id in missing) {
+            val genres = matches[id]?.let { MusicBrainz.genres(it) }.orEmpty()
+            genresByArtist[id] = genres
+            dao.saveGenres(listOf(TrackGenres(ARTIST_URI + id, genres.joinToString("|"), System.currentTimeMillis())))
+        }
         val now = System.currentTimeMillis()
-        dao.saveGenres(
-            uris.map { uri ->
-                val artists = artistsByTrack[uri.substringAfterLast(':')].orEmpty()
-                val genres = artists.flatMap { genresByArtist[it].orEmpty() }.distinct()
-                TrackGenres(uri, genres.joinToString("|"), now)
-            }
+        val rows = uris.map { uri ->
+            val artists = artistsByTrack[uri.substringAfterLast(':')].orEmpty()
+            TrackGenres(uri, artists.flatMap { genresByArtist[it].orEmpty() }.distinct().joinToString("|"), now)
+        }
+        dao.saveGenres(rows)
+        DebugLog.i(
+            "Looked up genres for ${uris.size} songs: ${rows.count { it.genres.isNotEmpty() }} have some. " +
+                "New artists: ${missing.size}, on MusicBrainz: ${matches.size}, " +
+                "with genres: ${missing.count { !genresByArtist[it].isNullOrEmpty() }}"
         )
-        DebugLog.i("Looked up genres for ${uris.size} songs")
         return uris.size
     }
+
+    /** Clears the "no genres" answers saved while VibeCheck still asked Spotify. Done once. */
+    private suspend fun forgetSpotifyBlanks(dao: ListenDao) {
+        val prefs = Prefs(appContext ?: return)
+        if (prefs.genresFromMusicBrainz) return
+        dao.deleteBlankGenres()
+        prefs.genresFromMusicBrainz = true
+    }
+
+    private fun TrackGenres.list(): List<String> = genres.split('|').filter { it.isNotBlank() }
 
     /** Roughly how much room Stats takes on the phone. */
     fun bytes(): Long {

@@ -97,7 +97,7 @@ internal enum class StatKey(val tab: StatsTab, val label: String, val detail: St
     STREAK(StatsTab.OVERVIEW, "Listening streak", "Days in a row you used VibeCheck."),
     KEEP_RATE(StatsTab.OVERVIEW, "Keep rate", "Share of songs you keep, and how it changes."),
     TOP_ARTISTS(StatsTab.MUSIC, "Top kept and most skipped artists", "With each artist's keep rate."),
-    GENRES(StatsTab.MUSIC, "Genres", "Only where Spotify lists them; many artists have none."),
+    GENRES(StatsTab.MUSIC, "Genres", "From MusicBrainz, a free music database. Lesser-known artists may have none."),
     DECADES(StatsTab.MUSIC, "Decades", "When the songs you keep came out."),
     SONG_LENGTH(StatsTab.MUSIC, "Song length", "Do you keep longer or shorter songs?"),
     WHEN_YOU_LISTEN(StatsTab.HABITS, "When you listen", "Day of the week and time of day."),
@@ -148,7 +148,7 @@ internal fun StatsScreen(vm: MainViewModel, onBack: () -> Unit) {
             ) {
                 when (tab) {
                     StatsTab.OVERVIEW -> overview(report, shown)
-                    StatsTab.MUSIC -> music(report, shown, vm.genreNote)
+                    StatsTab.MUSIC -> music(report, shown, vm.genreNote, vm.findingGenres)
                     StatsTab.HABITS -> habits(report, shown)
                     StatsTab.PLAYLISTS -> playlists(report, shown)
                     StatsTab.STORY -> Unit
@@ -264,7 +264,7 @@ private fun LazyListScope.overview(r: StatsReport, shown: Set<StatKey>) {
     }
 }
 
-private fun LazyListScope.music(r: StatsReport, shown: Set<StatKey>, genreNote: String?) {
+private fun LazyListScope.music(r: StatsReport, shown: Set<StatKey>, genreNote: String?, findingGenres: Boolean) {
     if (StatKey.TOP_ARTISTS in shown) {
         item {
             StatCard("Artists you keep most") {
@@ -283,9 +283,22 @@ private fun LazyListScope.music(r: StatsReport, shown: Set<StatKey>, genreNote: 
         item {
             StatCard("Genres") {
                 if (r.genres.isEmpty()) {
-                    Muted(genreNote ?: "Spotify doesn't list genres for these artists, or they're still being looked up.")
+                    Muted(
+                        when {
+                            findingGenres -> "Looking up genres on MusicBrainz. It takes about a second per artist, so the first time can take a few minutes."
+                            genreNote != null -> genreNote
+                            else -> "MusicBrainz doesn't list genres for these artists yet."
+                        }
+                    )
                 } else {
                     r.genres.forEach { RateBar(it.name.replaceFirstChar { c -> c.uppercase() }, it.total.toFloat() / r.genres.first().total, "${it.total} · kept ${it.rate}%") }
+                    Muted(
+                        when {
+                            findingGenres -> "From MusicBrainz. Still looking up more."
+                            genreNote != null -> genreNote
+                            else -> "From MusicBrainz"
+                        }
+                    )
                 }
             }
         }
