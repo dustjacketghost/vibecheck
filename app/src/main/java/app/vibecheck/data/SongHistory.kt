@@ -60,7 +60,20 @@ interface HistoryDao {
 
     @Query("DELETE FROM history")
     suspend fun deleteAll()
+
+    @Query("SELECT COUNT(*) FROM history")
+    suspend fun count(): Int
+
+    /** Songs older than [before], or past the newest [keep] (-1 = keep all). */
+    @Query("SELECT COUNT(*) FROM history WHERE time < :before OR time NOT IN (SELECT time FROM history ORDER BY time DESC LIMIT :keep)")
+    suspend fun countPastLimits(before: Long, keep: Int): Int
+
+    @Query("DELETE FROM history WHERE time < :before OR time NOT IN (SELECT time FROM history ORDER BY time DESC LIMIT :keep)")
+    suspend fun deletePastLimits(before: Long, keep: Int)
 }
+
+/** How many songs History holds and roughly how much room they take. */
+data class HistoryStats(val songs: Int, val bytes: Long)
 
 @Database(entities = [HistoryItem::class], version = 1, exportSchema = false)
 abstract class HistoryDatabase : RoomDatabase() {
@@ -88,7 +101,34 @@ object SongHistory {
 
     suspend fun all(): List<HistoryItem> = dao().all()
 
-    suspend fun add(item: HistoryItem) = dao().save(item)
+    /** Saves a new keep or skip, then drops songs past the limits chosen in Settings. */
+    suspend fun add(item: HistoryItem) {
+        dao().save(item)
+        trim()
+    }
+
+    /** How many songs the limits in Settings would drop if they were [days] and [songs] (0 = no limit). */
+    suspend fun countPastLimits(days: Int, songs: Int): Int = dao().countPastLimits(cutoff(days), keep(songs))
+
+    /** Drops songs past the limits chosen in Settings: older than the time limit, or past the song limit. */
+    suspend fun trim() {
+        val prefs = Prefs(appContext ?: return)
+        val days = prefs.historyMaxDays
+        val songs = prefs.historyMaxSongs
+        if (days <= 0 && songs <= 0) return
+        dao().deletePastLimits(cutoff(days), keep(songs))
+    }
+
+    suspend fun stats(): HistoryStats {
+        val count = dao().count()
+        val context = appContext ?: return HistoryStats(count, 0)
+        val file = context.getDatabasePath("history.db")
+        val bytes = listOf(file, File(file.path + "-wal"), File(file.path + "-shm")).sumOf { if (it.exists()) it.length() else 0L }
+        return HistoryStats(count, bytes)
+    }
+
+    private fun cutoff(days: Int) = if (days > 0) System.currentTimeMillis() - days * 86_400_000L else 0L
+    private fun keep(songs: Int) = if (songs > 0) songs else -1
 
     /** Takes an item back out, for Undo. */
     suspend fun remove(time: Long) = dao().delete(time)

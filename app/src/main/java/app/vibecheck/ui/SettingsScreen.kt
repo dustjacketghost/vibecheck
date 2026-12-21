@@ -2,6 +2,7 @@
 
 package app.vibecheck.ui
 
+import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,10 +39,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +66,7 @@ import app.vibecheck.MainViewModel
 import app.vibecheck.session.SortOrder
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.update.Updater
+import kotlinx.coroutines.launch
 
 private enum class SettingsTab(val label: String) { PLAYLIST("Playlist"), LISTENING("Listening"), LOOK("Look"), APP("App") }
 
@@ -368,25 +374,143 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
 @Composable
 private fun AppTab(vm: MainViewModel, onShowHistory: () -> Unit) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { vm.loadHistoryStats() }
     TabColumn {
-        Card(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            ActionRow(Lucide.History, "History", "Every song you've kept or skipped, with Put back", onShowHistory)
-            HorizontalDivider()
-            ActionRow(Lucide.Reload, "Reload playlists", if (vm.loading) "Loading…" else "Get your latest playlists from Spotify", vm::loadPlaylists)
-            HorizontalDivider()
-            ActionRow(
-                Lucide.Update,
-                if (vm.checkingForUpdate) "Checking…" else "Check for updates",
-                "Version ${Updater.currentVersion}",
-            ) { if (!vm.checkingForUpdate) vm.checkForUpdate(force = true) }
-            HorizontalDivider()
-            ActionRow(Lucide.Debug, "Share debug log", "Send it to Claude when something goes wrong") { shareDebugLog(context) }
-            HorizontalDivider()
-            ActionRow(Lucide.LogOut, "Log out", null, vm::logOut)
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                ActionRow(Lucide.History, "History", "Every song you've kept or skipped, with Put back", onShowHistory)
+                HorizontalDivider()
+                HistoryLimits(vm)
+            }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                ActionRow(Lucide.Reload, "Reload playlists", if (vm.loading) "Loading…" else "Get your latest playlists from Spotify", vm::loadPlaylists)
+                HorizontalDivider()
+                ActionRow(
+                    Lucide.Update,
+                    if (vm.checkingForUpdate) "Checking…" else "Check for updates",
+                    "Version ${Updater.currentVersion}",
+                ) { if (!vm.checkingForUpdate) vm.checkForUpdate(force = true) }
+                HorizontalDivider()
+                ActionRow(Lucide.Debug, "Share debug log", "Send it to Claude when something goes wrong") { shareDebugLog(context) }
+                HorizontalDivider()
+                ActionRow(Lucide.LogOut, "Log out", null, vm::logOut)
+            }
+        }
+    }
+}
+
+private val historyDayChoices = listOf(30 to "1 month", 90 to "3 months", 180 to "6 months", 365 to "1 year", 0 to "No limit")
+private val historySongChoices = listOf(500 to "500 songs", 1000 to "1,000 songs", 5000 to "5,000 songs", 10000 to "10,000 songs", 0 to "No limit")
+
+/**
+ * How long History keeps songs and how many it holds. Whichever limit is reached first wins.
+ * If a new limit would drop songs right away, it asks first. Also shows the size and a Clear button.
+ */
+@Composable
+private fun HistoryLimits(vm: MainViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    fun choose(days: Int, songs: Int) {
+        scope.launch {
+            val dropped = vm.songsPastLimits(days, songs)
+            if (dropped > 0) pending = Triple(days, songs, dropped) else vm.updateHistoryLimits(days, songs)
+        }
+    }
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Keep history", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Whichever limit is reached first wins. Nothing changes in Spotify.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LimitMenu("For", historyDayChoices, vm.historyMaxDays) { choose(it, vm.historyMaxSongs) }
+        LimitMenu("Up to", historySongChoices, vm.historyMaxSongs) { choose(vm.historyMaxDays, it) }
+        vm.historyStats?.let { stats ->
+            val songs = if (stats.songs == 1) "1 song" else "%,d songs".format(stats.songs)
+            Text(
+                "$songs saved, about ${Formatter.formatShortFileSize(context, stats.bytes)} on your phone. Album covers aren't counted; they clear themselves.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedButton(onClick = { confirmClear = true }, enabled = (vm.historyStats?.songs ?: 0) > 0) {
+            Icon(Lucide.ClearHistory, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Clear history")
+        }
+    }
+    pending?.let { (days, songs, dropped) ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Remove older songs?") },
+            text = {
+                Text(
+                    (if (dropped == 1) "1 song is" else "%,d songs are".format(dropped)) +
+                        " past the new limit and will be removed from History now. Nothing changes in Spotify. This can't be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pending = null
+                    vm.updateHistoryLimits(days, songs)
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
+        )
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear history?") },
+            text = { Text("Every song in History will be deleted. Nothing changes in Spotify. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    vm.clearHistory()
+                }) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A label with a drop-down button on the right, like "For  [1 year v]". */
+@Composable
+private fun LimitMenu(label: String, choices: List<Pair<Int, String>>, value: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.width(170.dp)) {
+                Text(
+                    choices.firstOrNull { it.first == value }?.second ?: "No limit",
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Lucide.Dropdown, contentDescription = null)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                choices.forEach { (v, text) ->
+                    DropdownMenuItem(
+                        text = { Text(text) },
+                        trailingIcon = { if (v == value) Icon(Lucide.Check, contentDescription = "Selected") },
+                        onClick = {
+                            open = false
+                            if (v != value) onPick(v)
+                        },
+                    )
+                }
+            }
         }
     }
 }

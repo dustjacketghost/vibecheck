@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.HistoryStats
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
 import app.vibecheck.session.Command
@@ -211,6 +212,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateHistoryView(name: String) {
         historyView = name
         prefs.historyView = name
+    }
+
+    /** History's limits from Settings: days and songs to keep, 0 = no limit. */
+    var historyMaxDays by mutableStateOf(prefs.historyMaxDays)
+        private set
+    var historyMaxSongs by mutableStateOf(prefs.historyMaxSongs)
+        private set
+    /** How many songs History holds and how much room they take, for Settings. */
+    var historyStats by mutableStateOf<HistoryStats?>(null)
+        private set
+
+    fun loadHistoryStats() {
+        viewModelScope.launch { historyStats = withContext(Dispatchers.IO) { SongHistory.stats() } }
+    }
+
+    /** How many songs new limits would drop right away, so Settings can ask first. */
+    suspend fun songsPastLimits(days: Int, songs: Int): Int =
+        withContext(Dispatchers.IO) { SongHistory.countPastLimits(days, songs) }
+
+    fun updateHistoryLimits(days: Int, songs: Int) {
+        historyMaxDays = days
+        historyMaxSongs = songs
+        prefs.historyMaxDays = days
+        prefs.historyMaxSongs = songs
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { SongHistory.trim() }
+            history = withContext(Dispatchers.IO) { SongHistory.all() }
+            historyStats = withContext(Dispatchers.IO) { SongHistory.stats() }
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { SongHistory.clear() }
+            history = emptyList()
+            historyStats = withContext(Dispatchers.IO) { SongHistory.stats() }
+            DebugLog.i("Cleared History")
+        }
     }
 
     fun loadHistory() {
