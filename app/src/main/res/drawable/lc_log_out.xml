@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- lucide-extended:door-open-filled (Lucide, ISC license) -->
+<!-- fa7-solid:right-from-bracket (Font Awesome Free by Fonticons, CC BY 4.0) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="640"
+    android:viewportHeight="640">
     <path
-        android:pathData="m11.324 1.026l6.163 1.013A3 3 0 0 1 20 5v15h2a1 1 0 1 1 0 2h-2.937l-7.814.985a2 2 0 0 1-1.572-.486A2 2 0 0 1 9.269 22H2a1 1 0 0 1 0-2h2V5a3 3 0 0 1 3-3h2.27a2 2 0 0 1 2.055-.974M7 4a1 1 0 0 0-1 1v15h3V4zm7 7a1 1 0 1 0 0 2h.01a1 1 0 0 0 0-2z"
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd" />
+        android:pathData="M569 337c9.4-9.4 9.4-24.6 0-33.9L425 159c-6.9-6.9-17.2-8.9-26.2-5.2S384 166.3 384 176v80H272c-26.5 0-48 21.5-48 48v32c0 26.5 21.5 48 48 48h112v80c0 9.7 5.8 18.5 14.8 22.2s19.3 1.7 26.2-5.2zM224 160c17.7 0 32-14.3 32-32s-14.3-32-32-32h-64c-53 0-96 43-96 96v256c0 53 43 96 96 96h64c17.7 0 32-14.3 32-32s-14.3-32-32-32h-64c-17.7 0-32-14.3-32-32V192c0-17.7 14.3-32 32-32z"
+        android:fillColor="#FFFFFFFF" />
 </vector>

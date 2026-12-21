@@ -6,8 +6,9 @@ import androidx.compose.ui.res.vectorResource
 import app.vibecheck.R
 
 /**
- * The app's icons, from the Lucide and Lucide Extended sets (ISC license), as Hads picked them.
- * The drawings live in res/drawable/lc_*.xml.
+ * The app's icons, as Hads picked them on the icon picks page. Most come from Lucide and Lucide
+ * Extended; others come from Solar, Font Awesome, Radix, UIX, Myna UI and coolicons. Each drawing in
+ * res/drawable/lc_*.xml names its icon set and license at the top. See README, Credits.
  */
 object Lucide {
     val AddTime: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_add_time)
@@ -18,6 +19,8 @@ object Lucide {
     val Dropdown: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_dropdown)
     val Headphones: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_notification)
     val History: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_history)
+    /** The tick inside the countdown circle once a song is kept. */
+    val Kept: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_kept)
     val Keep: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_keep)
     val LogOut: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_log_out)
     val Pause: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_pause)
