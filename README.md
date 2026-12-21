@@ -6,6 +6,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Clean up as you go (optional):** skipped songs are removed from the playlist, and kept songs move to a playlist you choose, such as a new "Keepers" playlist. A kept song is only removed once it's safely in the other playlist. **Undo** puts the last song back where it was and plays it again. This works on playlists you own or collaborate on.
 - **Choose how long to listen** (5–60 seconds) and **where each song starts**: the beginning, 25% in, or the middle.
 - Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.**
+- **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
 - **Keep** stops the countdown so the song plays through.
 - **Like** saves the song to your Liked Songs. **Add to…** adds it to any of your playlists. Both also keep the song.
 - **Skip now** moves on right away.

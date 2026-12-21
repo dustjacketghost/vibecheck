@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
+import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.SortOrder
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.update.Updater
@@ -86,7 +87,12 @@ internal fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onShowHistory
         TabBar(tab) { tab = it }
         when (tab) {
             SettingsTab.PLAYLIST -> PlaylistTab(vm)
-            SettingsTab.LISTENING -> TabColumn { SettingsCard { ListenControls(vm) } }
+            SettingsTab.LISTENING -> TabColumn {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SettingsCard { ListenControls(vm) }
+                    SettingsCard { VibrationControls(vm) }
+                }
+            }
             SettingsTab.LOOK -> TabColumn {
                 SettingsCard {
                     ColorPicker(vm)
@@ -97,6 +103,26 @@ internal fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onShowHistory
             SettingsTab.APP -> AppTab(vm, onShowHistory)
         }
     }
+}
+
+/** How strong vibrations are, and the buzz before a skip. */
+@Composable
+private fun VibrationControls(vm: MainViewModel) {
+    Text("Vibration", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        HapticStrength.entries.forEach { strength ->
+            ChoiceChip(selected = vm.hapticStrength == strength, label = strength.label, onClick = { vm.updateHapticStrength(strength) })
+        }
+    }
+    Text("Tap one to feel it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val on = vm.hapticStrength != HapticStrength.OFF
+    SwitchRow(
+        "Nudge before a skip",
+        if (on) "Two buzzes when 5 seconds are left, even with the screen off." else "Turn vibration on to use this.",
+        vm.nudgeBeforeSkip && on,
+        vm::updateNudgeBeforeSkip,
+        enabled = on,
+    )
 }
 
 /** Four tabs in a rounded bar; the open one fills with the accent's fade. */

@@ -72,12 +72,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.Command
+import app.vibecheck.session.Haptic
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private val Card = RoundedCornerShape(28.dp)
 
@@ -120,8 +122,15 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 
         SwipeCard(
             ui = ui,
-            onKeep = { Session.send(Command.Keep) },
-            onSkip = { Session.send(Command.SkipNow) },
+            onKeep = {
+                if (!Session.ui.value.kept) vm.vibrate(Haptic.KEEP)
+                Session.send(Command.Keep)
+            },
+            onSkip = {
+                vm.vibrate(Haptic.SKIP)
+                Session.send(Command.SkipNow)
+            },
+            onFarEnough = { vm.vibrate(Haptic.SWIPE_FAR_ENOUGH) },
             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
         )
 
@@ -147,20 +156,37 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             val counting = ui.secondsLeft != null
-            AddTimePill(vm.extraSeconds, enabled = counting, onClick = vm::addTime)
-            if (vm.longExtraSeconds > 0) AddTimePill(vm.longExtraSeconds, enabled = counting, onClick = vm::addLongTime)
+            AddTimePill(vm.extraSeconds, enabled = counting) {
+                vm.vibrate(Haptic.TICK)
+                vm.addTime()
+            }
+            if (vm.longExtraSeconds > 0) {
+                AddTimePill(vm.longExtraSeconds, enabled = counting) {
+                    vm.vibrate(Haptic.TICK)
+                    vm.addLongTime()
+                }
+            }
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-            RoundAction(Lucide.Skip, "Skip", 76.dp, enabled = track != null, showLabel = vm.showButtonLabels) { Session.send(Command.SkipNow) }
-            RoundAction(Lucide.Undo, "Undo", 56.dp, enabled = ui.undoLabel != null, showLabel = vm.showButtonLabels) { Session.send(Command.Undo) }
+            RoundAction(Lucide.Skip, "Skip", 76.dp, enabled = track != null, showLabel = vm.showButtonLabels) {
+                vm.vibrate(Haptic.SKIP)
+                Session.send(Command.SkipNow)
+            }
+            RoundAction(Lucide.Undo, "Undo", 56.dp, enabled = ui.undoLabel != null, showLabel = vm.showButtonLabels) {
+                vm.vibrate(Haptic.UNDO)
+                Session.send(Command.Undo)
+            }
             RoundAction(
                 if (ui.paused) Lucide.Play else Lucide.Pause,
                 if (ui.paused) "Play" else "Pause",
                 56.dp,
                 enabled = track != null,
                 showLabel = vm.showButtonLabels,
-            ) { Session.send(Command.TogglePause) }
+            ) {
+                vm.vibrate(Haptic.TICK)
+                Session.send(Command.TogglePause)
+            }
             RoundAction(
                 Lucide.Keep,
                 if (ui.kept) "Kept" else "Keep",
@@ -168,7 +194,10 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 enabled = track != null && !ui.kept,
                 filled = true,
                 showLabel = vm.showButtonLabels,
-            ) { Session.send(Command.Keep) }
+            ) {
+                vm.vibrate(Haptic.KEEP)
+                Session.send(Command.Keep)
+            }
         }
         Text(
             "Swipe right to keep, left to skip",
@@ -204,6 +233,7 @@ private fun SwipeCard(
     ui: SessionUi,
     onKeep: () -> Unit,
     onSkip: () -> Unit,
+    onFarEnough: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = ui.track
@@ -243,7 +273,9 @@ private fun SwipeCard(
                 .background(colors.surfaceContainerHigh)
                 .pointerInput(track?.id) {
                     if (track == null) return@pointerInput
+                    var farEnough = false
                     detectHorizontalDragGestures(
+                        onDragStart = { farEnough = false },
                         onDragEnd = {
                             scope.launch {
                                 when {
@@ -266,7 +298,12 @@ private fun SwipeCard(
                         onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
-                            scope.launch { offset.snapTo(offset.value + amount) }
+                            scope.launch {
+                                offset.snapTo(offset.value + amount)
+                                val nowFarEnough = abs(offset.value) > threshold
+                                if (nowFarEnough && !farEnough) onFarEnough()
+                                farEnough = nowFarEnough
+                            }
                         },
                     )
                 }

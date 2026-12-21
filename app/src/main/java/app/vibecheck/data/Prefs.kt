@@ -56,6 +56,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_button_labels", true)
         set(value) = sp.edit { putBoolean("show_button_labels", value) }
 
+    /** A HapticStrength name: how strong vibrations are, or off. */
+    var hapticStrength: String?
+        get() = sp.getString("haptic_strength", null)
+        set(value) = sp.edit { putString("haptic_strength", value) }
+
+    /** Whether the phone buzzes shortly before a song is skipped. */
+    var nudgeBeforeSkip: Boolean
+        get() = sp.getBoolean("nudge_before_skip", false)
+        set(value) = sp.edit { putBoolean("nudge_before_skip", value) }
+
     /** A HistoryView name: how History was last shown (list, cover wall or timeline). */
     var historyView: String?
         get() = sp.getString("history_view", null)
