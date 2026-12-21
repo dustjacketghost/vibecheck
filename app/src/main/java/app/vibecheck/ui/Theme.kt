@@ -1,5 +1,8 @@
 package app.vibecheck.ui
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -71,6 +74,21 @@ enum class Accent(
     }
 }
 
+/** The current color choice, so parts of the app can draw its fade. */
+val LocalAccent = staticCompositionLocalOf { Accent.BRAND }
+
+/**
+ * The accent's fade, used on Keep, the countdown, chips and start buttons.
+ * Brand uses the logo's own green, teal and purple; the others fade from their main to their second color.
+ */
+val Accent.gradientColors: List<Color>
+    get() = if (this == Accent.BRAND) listOf(Color(0xFF1EC460), Color(0xFF4B829C), Color(0xFF8A2EE5)) else listOf(primary, secondary)
+
+val Accent.gradient: Brush get() = Brush.linearGradient(gradientColors)
+
+/** Text and icon color on top of [gradient]. */
+val Accent.onGradient: Color get() = if (this == Accent.BRAND) Color.White else onPrimary
+
 private fun colorsFor(accent: Accent) = darkColorScheme(
     primary = accent.primary,
     onPrimary = accent.onPrimary,
@@ -94,5 +112,7 @@ private fun colorsFor(accent: Accent) = darkColorScheme(
 
 @Composable
 fun VibeTheme(accent: Accent = Accent.BRAND, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colorsFor(accent), typography = VibeType, content = content)
+    CompositionLocalProvider(LocalAccent provides accent) {
+        MaterialTheme(colorScheme = colorsFor(accent), typography = VibeType, content = content)
+    }
 }
