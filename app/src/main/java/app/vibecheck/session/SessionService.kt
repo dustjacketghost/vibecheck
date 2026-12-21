@@ -18,6 +18,7 @@ import app.vibecheck.MainActivity
 import app.vibecheck.R
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.SongHistory
+import app.vibecheck.data.ListenStats
 import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.SpotifyClient
 import app.vibecheck.widget.VibeCheckWidget
@@ -52,6 +53,7 @@ class SessionService : Service() {
         super.onCreate()
         DebugLog.init(this)
         SongHistory.init(this)
+        ListenStats.init(this)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Listening sessions", NotificationManager.IMPORTANCE_LOW).apply {

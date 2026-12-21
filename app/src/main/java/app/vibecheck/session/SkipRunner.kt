@@ -6,6 +6,8 @@ import android.os.SystemClock
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.SongHistory
+import app.vibecheck.data.ListenStats
+import app.vibecheck.data.Outcome
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
@@ -15,6 +17,7 @@ import app.vibecheck.spotify.SpotifyClient
 import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -69,6 +72,8 @@ class SkipRunner(
         val addedToKeepers: Boolean,
         /** The History list item for this decision, so Undo can take it back out. */
         val historyTime: Long,
+        /** The song's Stats record, so Undo can mark it. */
+        val listen: ListenTracker?,
     )
     private var lastDecision: Decision? = null
     private val decided = mutableSetOf<Int>()
@@ -88,6 +93,10 @@ class SkipRunner(
 
     private val current: PlaylistEntry? get() = queue.getOrNull(index)
 
+    /** Stats for the song playing now. Saved when the next song starts or the session ends. */
+    private var listen: ListenTracker? = null
+    private val sessionId = System.currentTimeMillis()
+
     /** True once VibeCheck has asked Spotify to play, so Stop knows to pause the music. */
     @Volatile
     var startedPlayback = false
@@ -100,6 +109,7 @@ class SkipRunner(
     /** Runs until the session ends and returns a message saying why. */
     suspend fun run(): String {
         try {
+            withContext(Dispatchers.IO) { runCatching { ListenStats.prepare() } }
             DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, start at ${config.startAt}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
             val all = loadSongs()
             queue = config.sort.sort(all).drop((config.startAt - 1).coerceAtLeast(0))
@@ -136,7 +146,17 @@ class SkipRunner(
         } catch (e: Exception) {
             DebugLog.e("Session failed", e)
             return e.message ?: "Something went wrong."
+        } finally {
+            withContext(NonCancellable) { saveListen() }
         }
+    }
+
+    /** Saves the Stats record of the song that just finished its turn. */
+    private suspend fun saveListen() {
+        val l = listen ?: return
+        listen = null
+        val row = l.toListen(now(), sessionId, playlist)
+        l.savedId = withContext(Dispatchers.IO) { ListenStats.add(row) }
     }
 
     /**
@@ -337,11 +357,13 @@ class SkipRunner(
             client.pause()
             pausedRemaining = (deadline - now()).coerceAtLeast(MIN_AFTER_RESUME_MS)
             pausedSince = now()
+            listen?.observe(false, now())
             DebugLog.i("Paused")
         } else {
             client.resume(deviceId)
             deadline = now() + paused
             pausedRemaining = null
+            listen?.observe(true, now())
             DebugLog.i("Resumed")
         }
         publishCountdown()
@@ -352,6 +374,7 @@ class SkipRunner(
         if (current == null || kept || skipRequestedAt != 0L) return
         val paused = pausedRemaining
         if (paused != null) pausedRemaining = paused + ms else deadline = maxOf(deadline, now()) + ms
+        listen?.addTimes = (listen?.addTimes ?: 0) + 1
         DebugLog.i("Added ${ms / 1000} s to song ${index + 1}")
         publishCountdown()
     }
@@ -438,6 +461,8 @@ class SkipRunner(
                 }
             }
         }
+        val tracker = listen?.takeIf { current == entry }
+        tracker?.decide(if (kept) Outcome.KEPT else if (timer) Outcome.TIMER else Outcome.SKIPPED, now())
         val historyTime = System.currentTimeMillis()
         val item = HistoryItem(
             time = historyTime,
@@ -454,7 +479,7 @@ class SkipRunner(
             position = if (removed) entry.position - removedPositions.count { it < entry.position } else null,
         )
         withContext(Dispatchers.IO) { SongHistory.add(item) }
-        lastDecision = Decision(index, entry, kept, removed, addedToKeepers, historyTime)
+        lastDecision = Decision(index, entry, kept, removed, addedToKeepers, historyTime, tracker)
         Session.update {
             it.copy(
                 lastAction = action,
@@ -469,6 +494,10 @@ class SkipRunner(
         lastDecision = null
         Session.update { it.copy(undoLabel = null, lastAction = null) }
         withContext(Dispatchers.IO) { SongHistory.remove(d.historyTime) }
+        d.listen?.let { l ->
+            l.undone = true
+            l.savedId?.let { id -> withContext(Dispatchers.IO) { ListenStats.markUndone(id) } }
+        }
         if (d.removedFromPlaylist) {
             removedPositions -= d.entry.position
             val position = d.entry.position - removedPositions.count { it < d.entry.position }
@@ -608,6 +637,8 @@ class SkipRunner(
             return null
         }
 
+        listen?.observe(state.isPlaying, n)
+
         // Pause the countdown while Spotify is paused.
         val paused = pausedRemaining
         if (!state.isPlaying && paused == null) {
@@ -624,6 +655,8 @@ class SkipRunner(
     }
 
     private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
+        saveListen()
+        listen = ListenTracker(queue[newIndex], songsLeft = queue.size - newIndex - 1, clock = now(), playing = state.isPlaying)
         index = newIndex
         recoveredThisSong = false
         kept = false

@@ -228,6 +228,7 @@ private fun HomeScreen(vm: MainViewModel) {
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
     if (showHistory) HistorySheet(vm, onDismiss = { showHistory = false })
 
     // Ask for notification permission (Android 13+) so the Keep / Pause / Skip buttons show up.
@@ -269,6 +270,10 @@ private fun HomeScreen(vm: MainViewModel) {
 
     if (showSettings) {
         SettingsScreen(vm, onBack = { showSettings = false }, onShowHistory = { showHistory = true })
+        return
+    }
+    if (showStats) {
+        StatsScreen(vm, onBack = { showStats = false })
         return
     }
 
@@ -341,22 +346,32 @@ private fun HomeScreen(vm: MainViewModel) {
                 )
             }
             Spacer(Modifier.height(16.dp))
-            Surface(
-                onClick = { showSettings = true },
-                shape = RoundedCornerShape(32.dp),
-                color = colors.surfaceContainerHigh,
-                border = BorderStroke(1.5.dp, colors.outlineVariant),
-                modifier = Modifier.fillMaxWidth().height(64.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Lucide.Settings, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HomePill("Stats", Lucide.Stats, Modifier.weight(1f)) { showStats = true }
+                HomePill("Settings", Lucide.Settings, Modifier.weight(1f)) { showSettings = true }
             }
         }
         Spacer(Modifier.height(48.dp))
     }
+    }
+}
+
+/** An outlined pill under Listen on the home screen. */
+@Composable
+private fun HomePill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(32.dp),
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.5.dp, colors.outlineVariant),
+        modifier = modifier.height(64.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
     }
 }
 
