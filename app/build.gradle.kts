@@ -2,7 +2,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -12,15 +11,16 @@ val releaseKeystore = System.getenv("VIBECHECK_KEYSTORE")?.let { file(it) }?.tak
 
 android {
     namespace = "app.vibecheck"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "app.vibecheck"
         minSdk = 26
+        // Kept at 35 on purpose: raising it opts the app in to newer Android behaviour changes.
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.1"
+        versionName = "0.2.2"
     }
 
     signingConfigs {
