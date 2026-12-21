@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- lucide-extended:heart-filled (Lucide, ISC license) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M14.976 3.17A6.49 6.49 0 0 1 23 9.5l-.005.255c-.108 2.613-1.848 4.513-3.288 5.952l-.012.012l-5.477 5.298a3 3 0 0 1-2.2.982a3 3 0 0 1-2.226-.97l-5.487-5.31l-.012-.012C2.808 14.223 1 12.257 1 9.501a6.5 6.5 0 0 1 4.174-6.069a6.5 6.5 0 0 1 6.824 1.377a6.5 6.5 0 0 1 2.978-1.64"
+        android:fillColor="#FFFFFFFF" />
+</vector>

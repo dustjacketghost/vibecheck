@@ -35,14 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -66,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -265,9 +258,9 @@ private fun HomeScreen(vm: MainViewModel) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { AppTitle() }
-                TextButton(onClick = { showHistory = true }) { Text("History") }
-                IconButton(onClick = vm::loadPlaylists) { Icon(Icons.Filled.Refresh, contentDescription = "Reload playlists") }
-                TextButton(onClick = vm::logOut) { Text("Log out") }
+                IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
+                IconButton(onClick = vm::loadPlaylists) { Icon(Lucide.Reload, contentDescription = "Reload playlists") }
+                IconButton(onClick = vm::logOut) { Icon(Lucide.LogOut, contentDescription = "Log out") }
             }
         }
         vm.update?.let { info -> item { UpdateCard(info, vm) } }
@@ -277,7 +270,7 @@ private fun HomeScreen(vm: MainViewModel) {
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Search your playlists") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(Lucide.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -332,13 +325,20 @@ internal fun ListenSettings(vm: MainViewModel) {
                 )
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Show button labels", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Switch(checked = vm.showButtonLabels, onCheckedChange = vm::updateShowButtonLabels)
+        }
     }
 }
 
 /** A row of color swatches. The whole app switches color as soon as one is tapped. */
 @Composable
 private fun ColorPicker(vm: MainViewModel) {
-    Text("Colors", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Lucide.Colors, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text("Colors", style = MaterialTheme.typography.titleMedium)
+    }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -357,7 +357,7 @@ private fun ColorPicker(vm: MainViewModel) {
                         .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = accent.onPrimary, modifier = Modifier.size(20.dp))
+                    if (selected) Icon(Lucide.Check, contentDescription = "Selected", tint = accent.onPrimary, modifier = Modifier.size(20.dp))
                 }
                 Text(
                     accent.label,
@@ -384,11 +384,17 @@ private fun SettingsCard(vm: MainViewModel) {
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.checkForUpdate(force = true) }, enabled = !vm.checkingForUpdate) {
+                    Icon(Lucide.Update, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(if (vm.checkingForUpdate) "Checking…" else "Check for updates")
                 }
             }
             val context = LocalContext.current
-            TextButton(onClick = { shareDebugLog(context) }) { Text("Share debug log") }
+            TextButton(onClick = { shareDebugLog(context) }) {
+                Icon(Lucide.Debug, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Share debug log")
+            }
         }
     }
 }
@@ -459,7 +465,7 @@ private fun PlaylistRow(playlist: Playlist, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(Icons.Filled.PlayArrow, contentDescription = "Start", tint = MaterialTheme.colorScheme.primary)
+            Icon(Lucide.Start, contentDescription = "Start", tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -480,7 +486,7 @@ internal fun AddToDialog(ui: SessionUi, vm: MainViewModel, onDismiss: () -> Unit
                         val added = playlist.name in ui.addedTo
                         ListItem(
                             headlineContent = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = { if (added) Icon(Icons.Filled.Check, contentDescription = "Added") },
+                            trailingContent = { if (added) Icon(Lucide.Check, contentDescription = "Added") },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable(enabled = !added) {
                                 Session.send(Command.AddTo(playlist))

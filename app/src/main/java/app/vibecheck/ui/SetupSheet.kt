@@ -14,11 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -101,13 +96,13 @@ internal fun SessionSetupSheet(
                 Box {
                     OutlinedButton(onClick = { sortMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(vm.sortOrder.label, modifier = Modifier.weight(1f))
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                        Icon(Lucide.Dropdown, contentDescription = null)
                     }
                     DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                         SortOrder.entries.forEach { order ->
                             DropdownMenuItem(
                                 text = { Text(order.label) },
-                                trailingIcon = { if (order == vm.sortOrder) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                                trailingIcon = { if (order == vm.sortOrder) Icon(Lucide.Check, contentDescription = "Selected") },
                                 onClick = {
                                     vm.updateSortOrder(order)
                                     sortMenuOpen = false
@@ -180,12 +175,12 @@ internal fun SessionSetupSheet(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                            Icon(Lucide.Dropdown, contentDescription = null)
                         }
                         DropdownMenu(expanded = keepersMenuOpen, onDismissRequest = { keepersMenuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text("New playlist called Keepers") },
-                                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
                                 onClick = {
                                     keepersMenuOpen = false
                                     creating = true
@@ -197,8 +192,8 @@ internal fun SessionSetupSheet(
                             )
                             DropdownMenuItem(
                                 text = { Text(Playlist.LikedSongs.name) },
-                                leadingIcon = { Icon(Icons.Filled.Favorite, contentDescription = null) },
-                                trailingIcon = { if (keepers?.isLikedSongs == true) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                                leadingIcon = { Icon(Lucide.Keep, contentDescription = null) },
+                                trailingIcon = { if (keepers?.isLikedSongs == true) Icon(Lucide.Check, contentDescription = "Selected") },
                                 onClick = {
                                     keepers = Playlist.LikedSongs
                                     keepersMenuOpen = false
@@ -207,7 +202,7 @@ internal fun SessionSetupSheet(
                             vm.editablePlaylists.filter { it.id != playlist.id }.forEach { option ->
                                 DropdownMenuItem(
                                     text = { Text(option.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    trailingIcon = { if (option.id == keepers?.id) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                                    trailingIcon = { if (option.id == keepers?.id) Icon(Lucide.Check, contentDescription = "Selected") },
                                     onClick = {
                                         keepers = option
                                         keepersMenuOpen = false

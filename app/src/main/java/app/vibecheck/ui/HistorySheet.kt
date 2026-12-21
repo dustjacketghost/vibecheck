@@ -3,13 +3,16 @@ package app.vibecheck.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +66,12 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
 private fun HistoryRow(item: HistoryItem, restoring: Boolean, busy: Boolean, onPutBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(
+            if (item.kept) Lucide.Keep else Lucide.Skip,
+            contentDescription = if (item.kept) "Kept" else "Skipped",
+            tint = if (item.kept) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
         Column(Modifier.weight(1f)) {
             Text(item.trackName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(item.artists, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -76,7 +85,13 @@ private fun HistoryRow(item: HistoryItem, restoring: Boolean, busy: Boolean, onP
         }
         if (item.removed && !item.restored) {
             OutlinedButton(onClick = onPutBack, enabled = !busy) {
-                if (restoring) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Put back")
+                if (restoring) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Lucide.PutBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Put back")
+                }
             }
         }
     }
