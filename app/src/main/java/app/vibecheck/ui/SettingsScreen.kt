@@ -223,6 +223,8 @@ private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
     val current = vm.defaultPlaylist
+    // This is where playlists are picked, so a list more than a few minutes old is refreshed in the background.
+    LaunchedEffect(Unit) { vm.refreshPlaylistsIfOlderThan(10 * 60 * 1000L) }
 
     LazyColumn(
         Modifier.fillMaxSize(),

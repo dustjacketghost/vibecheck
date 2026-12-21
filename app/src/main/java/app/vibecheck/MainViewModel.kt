@@ -20,6 +20,7 @@ import app.vibecheck.data.ListenStats
 import app.vibecheck.data.StatsPeriod
 import app.vibecheck.data.StatsReport
 import app.vibecheck.data.Prefs
+import app.vibecheck.data.SavedPlaylists
 import app.vibecheck.session.Command
 import app.vibecheck.session.Haptic
 import app.vibecheck.session.HapticStrength
@@ -89,6 +90,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
 
     private var myUserId: String? = null
+
+    private val savedPlaylists = SavedPlaylists(app)
+    /** When [playlists] last came from Spotify (milliseconds since 1970). */
+    private var playlistsLoadedAt = 0L
+
+    init {
+        // The list saved last time shows at once, so Listen doesn't wait for Spotify.
+        if (loggedIn) {
+            savedPlaylists.load()?.let {
+                myUserId = it.userId
+                playlists = it.playlists
+                playlistsLoadedAt = it.savedAt
+            }
+        }
+    }
 
     /** Playlists you can add songs to: your own and collaborative ones. */
     val editablePlaylists: List<Playlist>
@@ -214,6 +230,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeClientId() {
         prefs.clearTokens()
+        forgetPlaylists()
         prefs.clientId = null
         clientId = null
         loggedIn = false
@@ -327,33 +344,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         historyWork("Couldn't refresh History") { history = withContext(Dispatchers.IO) { SongHistory.all() } }
     }
 
-    /** Songs already asked about since the app started, so ones Spotify doesn't know aren't asked for again. */
-    private val explicitAsked = mutableSetOf<String>()
-
     /**
      * Songs saved to History before version 0.2.13 don't say whether they're explicit. Asks
-     * Spotify about the newest few hundred of them each time History opens, until all are filled in.
+     * Spotify about the newest 50 of them each time History opens, until all are filled in.
+     * It's one request of 50, because Spotify counts every song asked about against what it
+     * allows the app. A song Spotify doesn't know any more is saved as not explicit, so it isn't
+     * asked about again.
      */
     private suspend fun lookUpExplicit() {
         val uris = history.asSequence()
             .filter { it.explicit == null && it.trackUri.startsWith(TRACK_URI) }
             .map { it.trackUri }
             .distinct()
-            .filter { it !in explicitAsked }
-            .take(500)
+            .take(EXPLICIT_LOOKUPS_PER_OPEN)
             .toList()
         if (uris.isEmpty()) return
-        explicitAsked += uris
         try {
             val found = client.tracksExplicit(uris.map { it.removePrefix(TRACK_URI) }).mapKeys { TRACK_URI + it.key }
-            withContext(Dispatchers.IO) { SongHistory.fillExplicit(found) }
+            withContext(Dispatchers.IO) { SongHistory.fillExplicit(uris.associateWith { found[it] ?: false }) }
             DebugLog.i("Looked up ${uris.size} History songs: ${found.count { it.value }} explicit, ${uris.size - found.size} unknown")
             history = withContext(Dispatchers.IO) { SongHistory.all() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Only the badges are missing, so there's nothing to tell the person. Try again next time.
-            explicitAsked -= uris.toSet()
             DebugLog.e("Couldn't look up which History songs are explicit", e)
         }
     }
@@ -429,7 +443,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun lookUpGenres() {
         findingGenres = true
         try {
-            // Up to 1,000 songs a go. Any left over are picked up the next time Stats opens.
+            // Up to 1,000 songs a go. Any left over are picked up the next time Stats opens. Songs
+            // from before version 0.2.20 go more slowly: see ListenStats.fetchGenres.
             for (round in 1..50) {
                 if (withContext(Dispatchers.IO) { ListenStats.fetchGenres(client) } == 0) break
                 genreNote = null
@@ -649,33 +664,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         historyWork("Couldn't clear History") { withContext(Dispatchers.IO) { SongHistory.clear() } }
         history = emptyList()
         loggedIn = false
-        playlists = emptyList()
-        myUserId = null
+        forgetPlaylists()
     }
 
-    fun loadPlaylists() {
-        if (loading) return
+    private fun forgetPlaylists() {
+        playlists = emptyList()
+        myUserId = null
+        playlistsLoadedAt = 0L
+        savedPlaylists.clear()
+    }
+
+    private var refreshingPlaylists = false
+
+    /**
+     * Gets your playlists from Spotify and saves the list on the phone. With [quiet], it happens
+     * in the background: the list already showing stays usable, and a failure isn't announced.
+     */
+    fun loadPlaylists(quiet: Boolean = false) {
+        if (loading || refreshingPlaylists) return
         viewModelScope.launch {
-            loading = true
+            if (quiet) refreshingPlaylists = true else loading = true
             try {
-                myUserId = client.currentUserId()
-                playlists = client.playlists()
+                val userId = client.currentUserId()
+                val loaded = client.playlists()
+                // Logged out while Spotify was answering: the list belongs to nobody now.
+                if (!loggedIn) return@launch
+                val now = System.currentTimeMillis()
+                myUserId = userId
+                playlists = loaded
+                playlistsLoadedAt = now
+                withContext(Dispatchers.IO) { savedPlaylists.save(userId, loaded, now) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NotLoggedInException) {
                 loggedIn = false
                 message = e.message
             } catch (e: Exception) {
-                message = e.message ?: "Couldn't load your playlists."
+                if (quiet) {
+                    DebugLog.i("Couldn't refresh the list of playlists: ${e.javaClass.simpleName}")
+                } else {
+                    message = e.message ?: "Couldn't load your playlists."
+                }
             } finally {
                 loading = false
+                refreshingPlaylists = false
             }
         }
     }
 
+    /** Refreshes the saved list of playlists in the background if it's older than [maxAgeMs]. */
+    fun refreshPlaylistsIfOlderThan(maxAgeMs: Long) {
+        if (playlists.isNotEmpty() && System.currentTimeMillis() - playlistsLoadedAt > maxAgeMs) loadPlaylists(quiet = true)
+    }
+
     // ---------- App updates ----------
 
-    var update by mutableStateOf<UpdateInfo?>(null)
+    // An update found earlier shows again at once. It's dropped once this build has caught up with it.
+    var update by mutableStateOf(prefs.savedUpdate?.let { UpdateInfo.fromSavedText(it) })
         private set
     /** Download progress from 0 to 1 while an update downloads, otherwise null. */
     var updateProgress by mutableStateOf<Float?>(null)
@@ -696,17 +741,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Looks for an update each time the app opens. A check within the last minute is reused so
-     * quickly switching apps doesn't hit GitHub over and over; [force] (the Check for updates
-     * button) always checks.
+     * Looks for an update when the app opens, at most once an hour. The answer is remembered, so
+     * an update found earlier keeps showing in between. [force] (the Check for updates button)
+     * always checks.
      */
     fun checkForUpdate(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (checkingForUpdate || updateProgress != null || (!force && now - prefs.lastUpdateCheck < 60 * 1000L)) return
+        val sinceLast = now - prefs.lastUpdateCheck
+        // A clock set back would otherwise put the next check far off.
+        val checkedLately = sinceLast in 0 until UPDATE_CHECK_EVERY_MS
+        if (checkingForUpdate || updateProgress != null || (!force && checkedLately)) return
         viewModelScope.launch {
             checkingForUpdate = true
             try {
-                update = Updater.check()
+                val found = Updater.check()
+                update = found
+                prefs.savedUpdate = found?.toSavedText()
                 updateProblem = null
                 prefs.lastUpdateCheck = now
                 updateCheck = if (force && update == null) UpdateCheck.UP_TO_DATE else UpdateCheck.NONE
@@ -806,6 +856,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
 /** What a Spotify song link starts with, before its id. */
 private const val TRACK_URI = "spotify:track:"
+/** One "Get Several Tracks" request holds this many songs. */
+private const val EXPLICIT_LOOKUPS_PER_OPEN = 50
+private const val UPDATE_CHECK_EVERY_MS = 60 * 60 * 1000L
 
 /** A note at the bottom of History. [undo], when set, takes the change back. */
 data class HistoryNotice(val text: String, val undo: (() -> Unit)? = null)

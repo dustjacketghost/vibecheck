@@ -327,7 +327,8 @@ private fun HomeScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (vm.playlists.isEmpty()) vm.loadPlaylists()
+        // The list saved on the phone shows at once. Once a day it's refreshed in the background.
+        if (vm.playlists.isEmpty()) vm.loadPlaylists() else vm.refreshPlaylistsIfOlderThan(24 * 60 * 60 * 1000L)
     }
     // The widget's Listen button: start the default playlist as soon as playlists have loaded,
     // or show why it can't start (the same as tapping Listen here).

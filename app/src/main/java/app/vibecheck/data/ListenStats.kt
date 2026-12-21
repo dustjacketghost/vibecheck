@@ -155,6 +155,9 @@ object ListenStats {
     private const val ARTIST_URI = "spotify:artist:"
     private const val ARTISTS_OF = "artists-of:"
     private const val RETRY_BLANKS_MS = 30 * 86_400_000L
+    private const val DAY_MS = 86_400_000L
+    /** How many songs a day Spotify is asked about for their artists. See [fetchGenres]. */
+    private const val ARTIST_LOOKUPS_A_DAY = 100
 
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
@@ -218,10 +221,17 @@ object ListenStats {
         // Songs whose artists are already known go first. Only the rest need Spotify, which allows few of these.
         val known = dao.songArtists().associate { it.trackUri.removePrefix(ARTISTS_OF) to it.list() }
         val ready = waiting.filter { it in known }.take(limit)
-        val uris = ready.ifEmpty { waiting.take(limit) }
+        // The rest are songs heard before version 0.2.20. Spotify counts each one asked about, so
+        // only a few are asked each day, and the others wait for another day.
+        val uris = ready.ifEmpty { waiting.take(minOf(limit, artistLookupsLeftToday())) }
+        if (uris.isEmpty()) {
+            DebugLog.i("${waiting.size} older songs still wait for genres; today's questions to Spotify are used up")
+            return 0
+        }
         val artistsBySong = if (ready.isNotEmpty()) {
             known
         } else {
+            countArtistLookups(uris.size)
             val found = client.trackArtistIds(uris.map { it.substringAfterLast(':') })
                 .mapKeys { TRACK_URI + it.key }
                 .filterValues { it.isNotEmpty() }
@@ -251,6 +261,20 @@ object ListenStats {
                 "with genres: ${missing.count { !genresByArtist[it].isNullOrEmpty() }}"
         )
         return uris.size
+    }
+
+    /** How many more songs Spotify may be asked about today, for their artists. */
+    private fun artistLookupsLeftToday(): Int {
+        val prefs = Prefs(appContext ?: return 0)
+        val today = System.currentTimeMillis() / DAY_MS
+        return if (prefs.artistLookupDay == today) (ARTIST_LOOKUPS_A_DAY - prefs.artistLookupsToday).coerceAtLeast(0) else ARTIST_LOOKUPS_A_DAY
+    }
+
+    private fun countArtistLookups(songs: Int) {
+        val prefs = Prefs(appContext ?: return)
+        val today = System.currentTimeMillis() / DAY_MS
+        prefs.artistLookupsToday = if (prefs.artistLookupDay == today) prefs.artistLookupsToday + songs else songs
+        prefs.artistLookupDay = today
     }
 
     /** Clears the "no genres" answers saved while VibeCheck still asked Spotify. Done once. */

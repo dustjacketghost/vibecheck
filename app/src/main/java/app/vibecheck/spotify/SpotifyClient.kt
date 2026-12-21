@@ -579,7 +579,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
         /** Only the parts of each playlist item that parseTrack and the sort options use. */
         private const val ITEM_FIELDS = "total,items(added_at,is_local," +
-            "item(id,uri,name,duration_ms,explicit,artists(name),album(name,release_date,images),images,show(name),linked_from(id,uri)))"
+            "item(id,uri,name,duration_ms,explicit,artists(id,name),album(name,release_date,images),images,show(name),linked_from(id,uri)))"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         @Volatile

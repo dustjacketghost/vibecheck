@@ -14,7 +14,11 @@ import java.io.File
  * from Spotify every time. Each saved copy carries the playlist's snapshot id, Spotify's
  * version tag that changes whenever the playlist does. A copy is only used while that
  * tag still matches. When a playlist has only grown, just the new songs at the end are
- * loaded and added to the copy (see SkipRunner.loadSongs).
+ * loaded and added to the copy (see PlaylistLoader).
+ *
+ * A long playlist's copy is a few megabytes, so it isn't written again each time clean-up takes
+ * a song out. Those removals go in a small file beside it ([saveRemovals]), and the two are
+ * folded together the next time the copy is read.
  */
 class PlaylistCache(context: Context) {
     private val dir = File(context.applicationContext.filesDir, "playlist-cache")
@@ -30,7 +34,7 @@ class PlaylistCache(context: Context) {
     suspend fun load(playlistId: String): Saved? = withContext(Dispatchers.IO) {
         val file = fileFor(playlistId)
         if (!file.exists()) return@withContext null
-        try {
+        val saved = try {
             val json = JSONObject(file.readText())
             if (json.optInt("format") != FORMAT) return@withContext null
             val items = json.getJSONArray("entries")
@@ -41,12 +45,28 @@ class PlaylistCache(context: Context) {
             )
         } catch (e: Exception) {
             DebugLog.e("Saved songs couldn't be read; loading from Spotify", e)
-            file.delete()
-            null
+            delete(playlistId)
+            return@withContext null
         }
+        if (!removalsFileFor(playlistId).exists()) return@withContext saved
+        // A note that can't be read takes the copy with it: the copy alone would claim songs that are gone.
+        val removals = readRemovals(playlistId) ?: return@withContext null
+        // The removals belong to one version of the copy. If the copy has been written since, they're already in it.
+        if (removals.base != saved.snapshot) {
+            removalsFileFor(playlistId).delete()
+            return@withContext saved
+        }
+        val current = Saved(removals.snapshot, removals.total, without(saved.entries, removals.removed))
+        // Fold them in now, so the next session's removals start from this version.
+        write(playlistId, current.snapshot, current.total, current.entries)
+        current
     }
 
     suspend fun save(playlistId: String, snapshotId: String, total: Int, entries: List<PlaylistEntry>) = withContext(Dispatchers.IO) {
+        write(playlistId, snapshotId, total, entries)
+    }
+
+    private fun write(playlistId: String, snapshotId: String, total: Int, entries: List<PlaylistEntry>) {
         try {
             dir.mkdirs()
             val json = JSONObject()
@@ -55,12 +75,60 @@ class PlaylistCache(context: Context) {
                 .put("total", total)
                 .put("entries", JSONArray().apply { entries.forEach { put(toJson(it)) } })
             // Write to a temporary file first, so a half-written file never replaces a good one.
-            val tmp = File(dir, "$playlistId.tmp")
+            val tmp = File(dir, "${nameFor(playlistId)}.tmp")
             tmp.writeText(json.toString())
+            // Removals noted against the old copy don't apply to the new one.
+            removalsFileFor(playlistId).delete()
             if (!tmp.renameTo(fileFor(playlistId))) tmp.delete()
         } catch (e: Exception) {
             DebugLog.e("Couldn't save songs for next time", e)
-            fileFor(playlistId).delete()
+            delete(playlistId)
+        }
+    }
+
+    /**
+     * Notes that the items at [removed] (their places in the saved copy, lowest first) are no
+     * longer in the playlist, without writing every song again. [base] is the version tag the
+     * saved copy carries, [snapshot] the playlist's tag now, and [total] how many items it holds
+     * now. Each call replaces the note before it, so [removed] is always every removal since the
+     * copy was saved.
+     */
+    suspend fun saveRemovals(playlistId: String, base: String, snapshot: String, total: Int, removed: IntArray) = withContext(Dispatchers.IO) {
+        try {
+            val json = JSONObject()
+                .put("format", FORMAT)
+                .put("base", base)
+                .put("snapshot", snapshot)
+                .put("total", total)
+                .put("removed", JSONArray().apply { removed.forEach { put(it) } })
+            val tmp = File(dir, "${nameFor(playlistId)}.removed.tmp")
+            tmp.writeText(json.toString())
+            if (!tmp.renameTo(removalsFileFor(playlistId))) throw java.io.IOException("Couldn't replace the removals file")
+        } catch (e: Exception) {
+            // Without the note the copy would claim songs that are gone, so it goes too.
+            DebugLog.e("Couldn't note the removed songs; the saved songs will load again next time", e)
+            delete(playlistId)
+        }
+    }
+
+    private class Removals(val base: String, val snapshot: String, val total: Int, val removed: IntArray)
+
+    private fun readRemovals(playlistId: String): Removals? {
+        val file = removalsFileFor(playlistId)
+        return try {
+            val json = JSONObject(file.readText())
+            val list = json.getJSONArray("removed")
+            Removals(
+                base = json.getString("base"),
+                snapshot = json.getString("snapshot"),
+                total = json.getInt("total"),
+                removed = IntArray(list.length()) { list.getInt(it) }.also { it.sort() },
+            )
+        } catch (e: Exception) {
+            // The copy can't be trusted without them. Dropping both means one full load from Spotify.
+            DebugLog.e("The note of removed songs couldn't be read; loading from Spotify", e)
+            delete(playlistId)
+            null
         }
     }
 
@@ -68,13 +136,18 @@ class PlaylistCache(context: Context) {
 
     fun delete(playlistId: String) {
         fileFor(playlistId).delete()
+        removalsFileFor(playlistId).delete()
     }
 
     fun clearAll() {
         dir.deleteRecursively()
     }
 
-    private fun fileFor(playlistId: String) = File(dir, "${playlistId.filter { it.isLetterOrDigit() }}.json")
+    private fun nameFor(playlistId: String) = playlistId.filter { it.isLetterOrDigit() }
+
+    private fun fileFor(playlistId: String) = File(dir, "${nameFor(playlistId)}.json")
+
+    private fun removalsFileFor(playlistId: String) = File(dir, "${nameFor(playlistId)}.removed.json")
 
     private fun toJson(e: PlaylistEntry) = JSONObject()
         .put("id", e.track.id)
@@ -84,6 +157,7 @@ class PlaylistCache(context: Context) {
         .put("durationMs", e.track.durationMs)
         .put("image", e.track.imageUrl ?: "")
         .put("explicit", e.track.explicit) // left out when it isn't known
+        .put("artistIds", e.track.artistIds.joinToString("|").ifEmpty { null }) // left out when there are none
         .put("position", e.position)
         .put("addedAt", e.addedAt)
         .put("album", e.album)
@@ -98,6 +172,7 @@ class PlaylistCache(context: Context) {
             durationMs = o.optLong("durationMs"),
             imageUrl = o.optString("image").ifEmpty { null },
             explicit = if (o.has("explicit")) o.optBoolean("explicit") else null,
+            artistIds = o.optString("artistIds").split('|').filter { it.isNotEmpty() },
         ),
         position = o.getInt("position"),
         addedAt = o.optString("addedAt"),
@@ -105,8 +180,21 @@ class PlaylistCache(context: Context) {
         releaseDate = o.optString("releaseDate"),
     )
 
-    private companion object {
+    companion object {
         /** Bump when the saved format changes, so old copies are ignored. */
-        const val FORMAT = 1
+        private const val FORMAT = 1
+
+        /**
+         * [entries] with the items at the places in [removed] (lowest first) taken out, and
+         * everything after them moved up to close the gaps.
+         */
+        fun without(entries: List<PlaylistEntry>, removed: IntArray): List<PlaylistEntry> {
+            if (removed.isEmpty()) return entries
+            return entries.mapNotNull { e ->
+                // For a place that isn't in the list, binarySearch gives -(removals before it) - 1.
+                val found = removed.binarySearch(e.position)
+                if (found >= 0) null else e.copy(position = e.position - (-found - 1))
+            }
+        }
     }
 }

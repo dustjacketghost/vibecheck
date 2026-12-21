@@ -71,6 +71,8 @@ class SkipRunner(
     private val keepersSongs = keepers?.takeIf { !it.isLikedSongs }?.let { PlaylistContents(client, loader, it) }
     private var allEntries: List<PlaylistEntry> = emptyList()
     private var savedSnapshot: String? = null
+    /** The version tag the saved copy on the phone was written with. Removals are noted against it. */
+    private var baseSnapshot: String? = null
     /** How many items the playlist held as loaded, counting songs Spotify can't play. */
     private var loadedTotal = 0
 
@@ -99,6 +101,8 @@ class SkipRunner(
     private var pausedRemaining: Long? = null
     private var pausedSince = 0L
     private var lastPoll = 0L
+    /** When the song playing now should end, by this phone's clock. 0 when that isn't known. */
+    private var songEndsAt = 0L
     private var skipRequestedAt = 0L
     /** When Spotify was last asked to change songs. It's checked more often just after. */
     private var askedAt = 0L
@@ -220,6 +224,7 @@ class SkipRunner(
         allEntries = loaded.entries
         loadedTotal = loaded.total
         savedSnapshot = loaded.snapshot
+        baseSnapshot = loaded.snapshot
         return loaded.entries
     }
 
@@ -229,22 +234,18 @@ class SkipRunner(
      * session loads fresh.
      */
     private suspend fun updateSavedSongs(newSnapshot: String?) {
-        if (savedSnapshot == null) return
+        val base = baseSnapshot
+        if (savedSnapshot == null || base == null) return
         if (newSnapshot == null) {
             savedSnapshot = null
             cache.delete(playlist.id)
             return
         }
         savedSnapshot = newSnapshot
+        // Only the places of the removed songs are written. The saved songs themselves are
+        // brought up to date once, the next time they're read.
         val removed = removedPositions.toIntArray()
-        val remaining = withContext(Dispatchers.Default) {
-            allEntries.mapNotNull { e ->
-                // For a position that isn't in the list, binarySearch gives -(songs removed before it) - 1.
-                val found = removed.binarySearch(e.position)
-                if (found >= 0) null else e.copy(position = e.position - (-found - 1))
-            }
-        }
-        cache.save(playlist.id, newSnapshot, loadedTotal - removed.size, remaining)
+        cache.saveRemovals(playlist.id, base, newSnapshot, loadedTotal - removed.size, removed)
     }
 
     /** Hands Spotify the next batch of songs, starting at queue index [from]. */
@@ -751,11 +752,17 @@ class SkipRunner(
 
     private fun waitingForSong() = index < 0 || skipRequestedAt != 0L
 
-    /** How often to check on Spotify: quickly right after asking for a song, and rarely while one plays. */
+    /**
+     * How often to check on Spotify: quickly right after asking for a song, and rarely while one
+     * plays. A song that plays through gets a check just after it should end, so the next one
+     * shows up at once without checking often all the way through.
+     */
     private fun pollInterval(): Long = when {
-        !waitingForSong() -> POLL_MS
-        now() - askedAt < QUICK_POLL_FOR_MS -> QUICK_POLL_MS
-        else -> FAST_POLL_MS
+        waitingForSong() -> if (now() - askedAt < QUICK_POLL_FOR_MS) QUICK_POLL_MS else FAST_POLL_MS
+        // While paused there's nothing to time, but pressing play in Spotify should be noticed soon.
+        pausedRemaining != null -> PAUSED_POLL_MS
+        songEndsAt == 0L -> POLL_MS
+        else -> (songEndsAt + AFTER_END_MS - lastPoll).coerceIn(MIN_POLL_MS, POLL_MS)
     }
 
     /**
@@ -897,6 +904,7 @@ class SkipRunner(
         }
 
         listen?.observe(state.isPlaying, n)
+        noteSongEnd(state, n)
 
         // Pause the countdown while Spotify is paused.
         val paused = pausedRemaining
@@ -913,6 +921,12 @@ class SkipRunner(
         return null
     }
 
+    /** Works out when the song playing now should end, from how far in Spotify says it is. */
+    private fun noteSongEnd(state: PlaybackState, n: Long) {
+        val length = state.track?.durationMs?.takeIf { it > 0 } ?: current?.track?.durationMs ?: 0L
+        songEndsAt = if (state.isPlaying && length > 0) n + (length - state.progressMs).coerceAtLeast(0) else 0L
+    }
+
     private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
         saveListen()
         listen = ListenTracker(
@@ -920,7 +934,8 @@ class SkipRunner(
             songsLeft = queue.size - newIndex - 1,
             clock = now(),
             playing = state.isPlaying,
-            artistIds = state.track?.artistIds.orEmpty(),
+            // For the genres in Stats. Spotify's "now playing" names the artists; the playlist does too.
+            artistIds = state.track?.artistIds.orEmpty().ifEmpty { queue[newIndex].track.artistIds },
         )
         index = newIndex
         recoveredThisSong = false
@@ -933,6 +948,9 @@ class SkipRunner(
         show(newIndex, starting = false, track = track)
         status("")
 
+        // Not known yet for this song. If it's told to start part-way in, its end moves too, so
+        // the next check works it out.
+        songEndsAt = 0L
         if (startPercent > 0 && track.durationMs > 0) {
             val target = track.durationMs * startPercent / 100
             if (state.progressMs < target - 3_000) attempt { client.seek(target) }
@@ -1026,7 +1044,11 @@ class SkipRunner(
         const val SPOTIFY_PACKAGE = "com.spotify.music"
         /** How many songs Spotify gets at once. Spotify doesn't publish a limit, so this stays modest. */
         const val BATCH_SIZE = 50
-        const val POLL_MS = 5_000L
+        const val POLL_MS = 10_000L
+        const val PAUSED_POLL_MS = 5_000L
+        /** A song that should have ended is checked on this soon after, and no more often than [MIN_POLL_MS]. */
+        const val AFTER_END_MS = 500L
+        const val MIN_POLL_MS = 1_000L
         const val FAST_POLL_MS = 1_500L
         /** Right after asking for a song, Spotify is checked this often, for this long. */
         const val QUICK_POLL_MS = 500L

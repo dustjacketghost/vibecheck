@@ -46,7 +46,7 @@ Every push to `main` that's signed with the app's key (see below) becomes a rele
 
 ### Updates
 
-VibeCheck checks GitHub for a new release every time you open it, and you can tap **Check for updates** in Settings, on the App tab. When there's one, a bar on the home screen and the same row in Settings show an **Update** button, and tapping beside the button lists what's new since your version. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
+VibeCheck checks GitHub for a new release when you open it, at most once an hour, and you can tap **Check for updates** in Settings, on the App tab, to check right away. When there's one, a bar on the home screen and the same row in Settings show an **Update** button, and tapping beside the button lists what's new since your version. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
 
 ### The signing key
 
@@ -74,8 +74,9 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 
 - Logging in uses Spotify's Authorization Code flow with PKCE, so the app holds no client secret. Login tokens are stored only on your phone, locked with a key that Android keeps apart from the app's files.
 - VibeCheck controls the Spotify app on your phone through the Spotify Web API. It starts the playlist, jumps into each song if you chose that, and skips when time runs out.
-- It checks what's playing every few seconds, not every second, to stay well within Spotify's request limits. It checks once more right before skipping, so it never skips a song you've already moved past. For the first few seconds after a skip it checks twice a second, so the countdown starts as soon as the new song does.
+- It checks what's playing every ten seconds or so, not every second, to stay well within Spotify's request limits. A song you keep gets one more check just after it should end, so the next song shows up right away. It checks once more right before skipping, so it never skips a song you've already moved past. For the first few seconds after a skip it checks twice a second, so the countdown starts as soon as the new song does.
 - With clean-up on, playlist changes happen in the background, one at a time, while the next song starts.
+- Your list of playlists and each playlist's songs are saved on the phone, so Listen starts without loading them from Spotify again. The list of playlists refreshes in the background once a day and when you open Settings, and **Reload playlists** in Settings gets it right away.
 - A foreground service and a partial wake lock keep the timer running while the screen is off. Both are released when the session ends.
 - Genres in Stats come from [MusicBrainz](https://musicbrainz.org), a free music database, because Spotify no longer shares them. VibeCheck sends it only the Spotify links of the artists you've heard, one request a second, and saves the answers on your phone.
 - If Spotify moves away from the playlist, for example because the playlist ended or you started something else, VibeCheck stops on its own.
