@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import app.vibecheck.R
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -257,7 +261,7 @@ private fun HomeScreen(vm: MainViewModel) {
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { AppTitle() }
+                Box(Modifier.weight(1f)) { AppTitle(height = 44.dp) }
                 IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
                 IconButton(onClick = vm::loadPlaylists) { Icon(Lucide.Reload, contentDescription = "Reload playlists") }
                 IconButton(onClick = vm::logOut) { Icon(Lucide.LogOut, contentDescription = "Log out") }
@@ -500,14 +504,33 @@ internal fun AddToDialog(ui: SessionUi, vm: MainViewModel, onDismiss: () -> Unit
     )
 }
 
+/**
+ * The brand logo. [compact] shows the headphones monogram beside the name, for tight top bars;
+ * otherwise the full logo with "Discover your sound", [height] tall.
+ */
 @Composable
-internal fun AppTitle() {
-    Text(
-        "VibeCheck",
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-    )
+internal fun AppTitle(height: Dp = 64.dp, compact: Boolean = false) {
+    if (compact) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Image(
+                painterResource(R.drawable.brand_monogram),
+                contentDescription = null,
+                modifier = Modifier.height(32.dp),
+            )
+            Text(
+                "VibeCheck",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+    } else {
+        Image(
+            painterResource(R.drawable.brand_logo_lockup),
+            contentDescription = "VibeCheck. Discover your sound.",
+            modifier = Modifier.height(height),
+        )
+    }
 }
 
 /** Opens the share sheet with the debug log attached as a .txt file. */

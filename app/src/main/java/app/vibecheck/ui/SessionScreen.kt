@@ -88,7 +88,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { AppTitle() }
+            Box(Modifier.weight(1f)) { AppTitle(compact = true) }
             IconButton(onClick = { showQuickSettings = true }) {
                 Icon(Lucide.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
             }
