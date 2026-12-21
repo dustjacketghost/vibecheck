@@ -27,6 +27,7 @@ import app.vibecheck.spotify.SpotifyException
 import app.vibecheck.update.UpdateInfo
 import app.vibecheck.update.Updater
 import app.vibecheck.ui.Accent
+import app.vibecheck.widget.VibeCheckWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,6 +98,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.defaultPlaylistId = playlist.id
         prefs.defaultPlaylistName = playlist.name
         reloadSongs = false
+        VibeCheckWidget.refreshIdle(getApplication<Application>())
     }
 
     var cleanUp by mutableStateOf(prefs.cleanUp)
@@ -119,6 +121,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         keepersId = playlist.id
         prefs.keepersId = playlist.id
     }
+
+    /** Set when the widget's Listen button opened the app. The home screen starts listening once playlists load. */
+    var listenRequested by mutableStateOf(false)
 
     /** Load the default playlist's songs from Spotify next time, even if a saved copy looks current. */
     var reloadSongs by mutableStateOf(false)

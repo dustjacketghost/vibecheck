@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.SongHistory
+import app.vibecheck.session.Session
 import app.vibecheck.ui.VibeCheckApp
 import app.vibecheck.ui.VibeTheme
 
@@ -20,7 +21,10 @@ class MainActivity : ComponentActivity() {
         SongHistory.init(this)
         enableEdgeToEdge()
         // Only on a fresh start, so rotating the phone doesn't replay an old login link.
-        if (savedInstanceState == null) handleLoginRedirect(intent)
+        if (savedInstanceState == null) {
+            handleLoginRedirect(intent)
+            handleListen(intent)
+        }
         setContent {
             VibeTheme(vm.accent) {
                 VibeCheckApp(vm)
@@ -31,6 +35,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleLoginRedirect(intent)
+        handleListen(intent)
+    }
+
+    /** The widget's Listen button opens VibeCheck this way, to start the default playlist. */
+    private fun handleListen(intent: Intent?) {
+        if (intent?.action != ACTION_LISTEN) return
+        intent.action = Intent.ACTION_MAIN
+        if (vm.loggedIn && !Session.ui.value.running) vm.listenRequested = true
+    }
+
+    companion object {
+        const val ACTION_LISTEN = "app.vibecheck.LISTEN"
     }
 
     private fun handleLoginRedirect(intent: Intent?) {

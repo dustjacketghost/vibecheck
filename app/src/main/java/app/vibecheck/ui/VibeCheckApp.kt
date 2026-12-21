@@ -256,6 +256,14 @@ private fun HomeScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) {
         if (vm.playlists.isEmpty()) vm.loadPlaylists()
     }
+    // The widget's Listen button: start the default playlist as soon as playlists have loaded,
+    // or show why it can't start (the same as tapping Listen here).
+    LaunchedEffect(vm.listenRequested, vm.loading, vm.playlists) {
+        if (vm.listenRequested && !vm.loading && (vm.playlists.isNotEmpty() || vm.message != null)) {
+            vm.listenRequested = false
+            if (!Session.ui.value.running) listen()
+        }
+    }
     // Look for an update each time the app is opened or brought back to the front.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkForUpdate() }
 

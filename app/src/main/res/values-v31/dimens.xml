@@ -1,0 +1,4 @@
+<resources>
+    <!-- Matches the corner rounding of the phone's other widgets. -->
+    <dimen name="widget_radius">@android:dimen/system_app_widget_background_radius</dimen>
+</resources>
