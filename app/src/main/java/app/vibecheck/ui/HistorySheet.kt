@@ -5,12 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.draw.drawBehind
@@ -69,10 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.HistoryItem
+import app.vibecheck.data.SongHistory
+import app.vibecheck.session.SessionUi
 import coil.compose.AsyncImage
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import kotlinx.coroutines.flow.drop
 
 /** Which songs the History list shows. */
 private enum class HistoryFilter(val label: String, val emptyText: String) {
@@ -111,22 +118,31 @@ private val RemovedOrange = Color(0xFFF2994A)
 
 /** One row of the History list: a day-and-playlist header, or a song. */
 private sealed interface HistoryLine {
-    data class Header(val text: String, val id: Int) : HistoryLine
+    /** [id] is the time of the first song under it, so headers keep their place when songs are added on top. */
+    data class Header(val text: String, val id: Long) : HistoryLine
     data class Song(val item: HistoryItem) : HistoryLine
 }
 
 /**
  * Every song kept or skipped, with album covers, filters, and a way to put back a song that was
  * removed. Shown as a list (grouped by day and playlist), a wall of covers, or a timeline.
+ * During a session the music keeps going, and the song playing now sits in a bar at the bottom.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
+internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { vm.loadHistory() }
+    // Songs keep being kept and skipped while this is open during a session.
+    LaunchedEffect(Unit) { SongHistory.sessionChanges.drop(1).collect { vm.refreshHistory() } }
+    val listening = session.running
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // The now-playing bar runs down behind the phone's navigation buttons, so it leaves room for them itself.
+        contentWindowInsets = {
+            BottomSheetDefaults.windowInsets.let { if (listening) it.exclude(WindowInsets.navigationBars) else it }
+        },
     ) {
         val view = HistoryView.entries.firstOrNull { it.name == vm.historyView } ?: HistoryView.LIST
         var opened by remember { mutableStateOf<Long?>(null) }
@@ -198,7 +214,7 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
                                 line.item,
                                 working = vm.restoring == line.item.time,
                                 busy = vm.restoring != null,
-                                onPlay = { vm.playAgain(context, line.item) },
+                                onPlay = if (listening) null else ({ vm.playAgain(context, line.item) }),
                                 onPutBack = { vm.putBack(line.item) },
                                 onKeep = { vm.keepAfterAll(line.item) },
                                 onUndoKeep = { vm.undoKeep(line.item) },
@@ -209,6 +225,7 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         }
+        if (listening) NowPlayingBar(session, vm)
         // A song tapped in the cover wall or timeline, with the same icons as the list.
         vm.history.firstOrNull { it.time == opened }?.let { item ->
             SongDialog(
@@ -216,7 +233,7 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 working = vm.restoring == item.time,
                 busy = vm.restoring != null,
                 onDismiss = { opened = null },
-                onPlay = { opened = null; vm.playAgain(context, item) },
+                onPlay = if (listening) null else ({ opened = null; vm.playAgain(context, item) }),
                 onPutBack = { opened = null; vm.putBack(item) },
                 onKeep = { opened = null; vm.keepAfterAll(item) },
                 onUndoKeep = { opened = null; vm.undoKeep(item) },
@@ -484,7 +501,7 @@ private fun SongDialog(
     working: Boolean,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onPlay: () -> Unit,
+    onPlay: (() -> Unit)?,
     onPutBack: () -> Unit,
     onKeep: () -> Unit,
     onUndoKeep: () -> Unit,
@@ -516,7 +533,7 @@ private fun withHeaders(items: List<HistoryItem>): List<HistoryLine> {
     for (item in items) {
         val text = "${dayLabel(item.time)} · ${item.sourceName}"
         if (text != last) {
-            lines += HistoryLine.Header(text, lines.size)
+            lines += HistoryLine.Header(text, item.time)
             last = text
         }
         lines += HistoryLine.Song(item)
@@ -557,7 +574,7 @@ private fun HistoryRow(
     item: HistoryItem,
     working: Boolean,
     busy: Boolean,
-    onPlay: () -> Unit,
+    onPlay: (() -> Unit)?,
     onPutBack: () -> Unit,
     onKeep: () -> Unit,
     onUndoKeep: () -> Unit,
@@ -606,16 +623,16 @@ private fun ActionIcon(icon: ImageVector, label: String, tint: Color, enabled: B
     }
 }
 
-/** The album cover. Tapping it plays the song again in Spotify. */
+/** The album cover. Tapping it plays the song again in Spotify, unless [onPlay] is null. */
 @Composable
-private fun Cover(item: HistoryItem, enabled: Boolean, onPlay: () -> Unit) {
+private fun Cover(item: HistoryItem, enabled: Boolean, onPlay: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
             .size(52.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceVariant)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onPlay),
+            .then(if (onPlay != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onPlay) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
@@ -624,13 +641,15 @@ private fun Cover(item: HistoryItem, enabled: Boolean, onPlay: () -> Unit) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
-        Icon(
-            Lucide.PlayAgain,
-            contentDescription = "Play ${item.trackName} again",
-            tint = Color.White,
-            modifier = Modifier.size(20.dp),
-        )
+        if (onPlay != null) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+            Icon(
+                Lucide.PlayAgain,
+                contentDescription = "Play ${item.trackName} again",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

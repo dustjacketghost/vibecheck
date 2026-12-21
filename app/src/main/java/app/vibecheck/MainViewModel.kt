@@ -272,6 +272,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Loads History again after listening adds a song or takes one back, while History is open. */
+    fun refreshHistory() {
+        viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
+    }
+
     /** Songs already asked about since the app started, so ones Spotify doesn't know aren't asked for again. */
     private val explicitAsked = mutableSetOf<String>()
 
@@ -417,15 +422,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun putBack(item: HistoryItem) {
         if (!item.removed || item.restored) return
         historyChange(item, "Couldn't put the song back") {
-            try {
-                client.addToPlaylist(item.sourceId, item.trackUri, item.position)
-            } catch (e: SpotifyException) {
-                // The playlist may be shorter now than when the song was taken out. Add it at the end.
-                if (item.position == null || e.status != 400) throw e
-                client.addToPlaylist(item.sourceId, item.trackUri)
+            // A session that took the song out puts it back itself, and keeps its saved copy right.
+            if (!Session.putBack(item)) {
+                try {
+                    client.addToPlaylist(item.sourceId, item.trackUri, item.position)
+                } catch (e: SpotifyException) {
+                    // The playlist may be shorter now than when the song was taken out. Add it at the end.
+                    if (item.position == null || e.status != 400) throw e
+                    client.addToPlaylist(item.sourceId, item.trackUri)
+                }
+                // The saved copy of that playlist doesn't have this song, so load it fresh next time.
+                playlistCache.delete(item.sourceId)
             }
-            // The saved copy of that playlist doesn't have this song, so load it fresh next time.
-            playlistCache.delete(item.sourceId)
             withContext(Dispatchers.IO) { SongHistory.markRestored(item.time) }
             DebugLog.i("Put a song back from History")
             HistoryNotice("Put “${item.trackName}” back in ${item.sourceName}")
@@ -448,11 +456,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 SongHistory.update(item.time) { it.copy(kept = true, keepersName = target.name, keepersId = target.id) }
             }
+            Session.send(Command.HistoryKept(item.time, kept = true, addedTo = target.id.takeIf { added }))
             DebugLog.i("Kept a song after all from History")
             HistoryNotice("Kept “${item.trackName}” in ${target.name}") {
                 historyChange(item, "Couldn't undo that") {
                     if (added) removeFromKeepers(target.id, item.trackUri)
                     withContext(Dispatchers.IO) { SongHistory.update(item.time) { item } }
+                    Session.send(Command.HistoryKept(item.time, kept = false, addedTo = null))
                     null
                 }
             }
@@ -475,11 +485,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 SongHistory.update(item.time) { it.copy(kept = false, keepersName = null, keepersId = null) }
             }
+            Session.send(Command.HistoryKept(item.time, kept = false, addedTo = null))
             DebugLog.i("Undid a keep from History")
             HistoryNotice("Took “${item.trackName}” out of ${item.keepersName}") {
                 historyChange(item, "Couldn't undo that") {
-                    addToKeepers(id, item.trackUri)
+                    val added = addToKeepers(id, item.trackUri)
                     withContext(Dispatchers.IO) { SongHistory.update(item.time) { item } }
+                    Session.send(Command.HistoryKept(item.time, kept = true, addedTo = id.takeIf { added }))
                     null
                 }
             }
