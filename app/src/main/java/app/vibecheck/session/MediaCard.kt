@@ -41,7 +41,7 @@ internal class MediaCard(
             override fun onStop() = SessionService.stop(context)
             override fun onCustomAction(action: String?, extras: Bundle?) {
                 when (action) {
-                    ACTION_KEEP -> Session.send(Command.Keep)
+                    ACTION_KEEP -> if (!Session.ui.value.kept) Session.send(Command.Keep)
                     ACTION_SKIP -> Session.send(Command.SkipNow)
                     ACTION_UNDO -> Session.send(Command.Undo)
                     ACTION_STOP -> SessionService.stop(context)

@@ -89,9 +89,11 @@ class SessionService : Service() {
                 Session.pending = null
                 if (config != null) startSession(config) else stopSelf()
             }
-            ACTION_KEEP -> Session.send(Command.Keep)
+            // A song that's already kept stays put, like the dimmed Keep button in the app.
+            ACTION_KEEP -> if (!Session.ui.value.kept) Session.send(Command.Keep)
             ACTION_PAUSE -> Session.send(Command.TogglePause)
             ACTION_SKIP -> Session.send(Command.SkipNow)
+            ACTION_UNDO -> Session.send(Command.Undo)
             ACTION_STOP -> stopSession()
         }
         if (runJob?.isActive != true && intent?.action != ACTION_START) stopSelf()
@@ -266,9 +268,10 @@ class SessionService : Service() {
         const val ACTION_KEEP = "app.vibecheck.KEEP"
         const val ACTION_PAUSE = "app.vibecheck.PAUSE"
         const val ACTION_SKIP = "app.vibecheck.SKIP"
+        const val ACTION_UNDO = "app.vibecheck.UNDO"
         const val ACTION_STOP = "app.vibecheck.STOP"
 
-        /** What the Keep, Pause, Skip and Stop buttons in the notification and widget send here. */
+        /** What the buttons in the notification and widget send here. */
         fun buttonIntent(context: Context, action: String): PendingIntent =
             PendingIntent.getService(
                 context, action.hashCode(),

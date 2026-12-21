@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     VibeCheck's home-screen widget. It has two looks, and the code shows one at a time:
-    "session" while songs are playing (album art, song, countdown bar, Keep, Pause, Skip)
+    "session" while songs are playing (album art, song, countdown bar, Skip, Undo, Pause, Keep)
     and "idle" the rest of the time (logo, default playlist, Listen button).
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -69,98 +69,142 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Session: a song is playing -->
+    <!-- Session: a song is playing. Buttons sit in the same order as on the listening page. -->
     <LinearLayout
         android:id="@+id/widget_session"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/widget_art"
-            android:layout_width="96dp"
-            android:layout_height="96dp"
-            android:background="@drawable/widget_art"
-            android:clipToOutline="true"
-            android:contentDescription="Album art"
-            android:scaleType="centerCrop" />
-
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:textColor="@color/widget_text"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/widget_subtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_text_dim"
-                android:textSize="13sp" />
-
-            <ProgressBar
-                android:id="@+id/widget_progress"
-                style="@android:style/Widget.ProgressBar.Horizontal"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="8dp"
-                android:max="100"
-                android:progressDrawable="@drawable/widget_progress" />
+            <ImageView
+                android:id="@+id/widget_art"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="@drawable/widget_art"
+                android:clipToOutline="true"
+                android:contentDescription="Album art"
+                android:scaleType="centerCrop" />
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-                <ImageButton
-                    android:id="@+id/widget_keep"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/widget_keep_button"
-                    android:contentDescription="Keep"
-                    android:padding="11dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/lc_keep" />
+                <TextView
+                    android:id="@+id/widget_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text"
+                    android:textSize="16sp" />
 
-                <ImageButton
-                    android:id="@+id/widget_pause"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="12dp"
-                    android:background="@drawable/widget_button"
-                    android:contentDescription="Pause"
-                    android:padding="11dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/lc_pause" />
+                <TextView
+                    android:id="@+id/widget_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text_dim"
+                    android:textSize="13sp" />
+
+                <ProgressBar
+                    android:id="@+id/widget_progress"
+                    style="@android:style/Widget.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="4dp"
+                    android:layout_marginTop="6dp"
+                    android:max="100"
+                    android:progressDrawable="@drawable/widget_progress" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Skip, Undo, Pause, Keep: big buttons at the ends, small ones in the middle. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
 
                 <ImageButton
                     android:id="@+id/widget_skip"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="12dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="start|center_vertical"
                     android:background="@drawable/widget_button"
                     android:contentDescription="Skip"
-                    android:padding="11dp"
+                    android:padding="12dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/lc_skip" />
-            </LinearLayout>
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <ImageButton
+                    android:id="@+id/widget_undo"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/widget_button"
+                    android:contentDescription="Undo"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/lc_undo" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <ImageButton
+                    android:id="@+id/widget_pause"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/widget_button"
+                    android:contentDescription="Pause"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/lc_pause" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1">
+
+                <ImageButton
+                    android:id="@+id/widget_keep"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:background="@drawable/widget_keep_button"
+                    android:contentDescription="Keep"
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/lc_keep" />
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

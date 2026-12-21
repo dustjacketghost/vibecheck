@@ -34,7 +34,7 @@ class VibeCheckWidget : AppWidgetProvider() {
     companion object {
         /** What the last full redraw showed. When only the countdown moves, only the bar is redrawn. */
         private var lastFullKey: List<Any?>? = null
-        private const val ART_SIZE_PX = 240
+        private const val ART_SIZE_PX = 160
 
         /** Shows a newly picked default playlist under the Listen button. Does nothing during a session. */
         fun refreshIdle(context: Context) {
@@ -53,7 +53,7 @@ class VibeCheckWidget : AppWidgetProvider() {
             val track = ui.track
             val fullKey = listOf(
                 ui.running, track?.id, track != null && art != null, ui.kept, ui.paused,
-                ui.status, ui.playlist?.name, ui.secondsLeft == null, ui.listenSeconds,
+                ui.status, ui.playlist?.name, ui.secondsLeft == null, ui.listenSeconds, ui.undoLabel,
             )
             val views = RemoteViews(context.packageName, R.layout.widget)
             setProgress(views, ui)
@@ -100,18 +100,27 @@ class VibeCheckWidget : AppWidgetProvider() {
                 views.setImageViewResource(R.id.widget_art, R.drawable.brand_monogram)
             }
 
+            // Like the listening page: buttons stay in place and dim when they can't be used.
             val hasSong = track != null
-            // Keep moves on to the next song, so it's hidden once a song is kept, like in the notification.
-            views.setViewVisibility(R.id.widget_keep, if (hasSong && !ui.kept) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_pause, if (hasSong) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_skip, if (hasSong) View.VISIBLE else View.GONE)
+            setEnabled(views, R.id.widget_skip, hasSong)
+            setEnabled(views, R.id.widget_undo, ui.undoLabel != null)
+            setEnabled(views, R.id.widget_pause, hasSong)
+            setEnabled(views, R.id.widget_keep, hasSong && !ui.kept)
             views.setImageViewResource(R.id.widget_pause, if (ui.paused) R.drawable.lc_play else R.drawable.lc_pause)
             views.setContentDescription(R.id.widget_pause, if (ui.paused) "Play" else "Pause")
+            views.setContentDescription(R.id.widget_undo, ui.undoLabel ?: "Undo")
+            views.setContentDescription(R.id.widget_keep, if (ui.kept) "Kept" else "Keep")
 
-            views.setOnClickPendingIntent(R.id.widget_keep, SessionService.buttonIntent(context, SessionService.ACTION_KEEP))
-            views.setOnClickPendingIntent(R.id.widget_pause, SessionService.buttonIntent(context, SessionService.ACTION_PAUSE))
             views.setOnClickPendingIntent(R.id.widget_skip, SessionService.buttonIntent(context, SessionService.ACTION_SKIP))
+            views.setOnClickPendingIntent(R.id.widget_undo, SessionService.buttonIntent(context, SessionService.ACTION_UNDO))
+            views.setOnClickPendingIntent(R.id.widget_pause, SessionService.buttonIntent(context, SessionService.ACTION_PAUSE))
+            views.setOnClickPendingIntent(R.id.widget_keep, SessionService.buttonIntent(context, SessionService.ACTION_KEEP))
             views.setOnClickPendingIntent(android.R.id.background, openApp(context, null))
+        }
+
+        /** Dims a button's icon when it can't be used. Tapping it then does nothing, as in the app. */
+        private fun setEnabled(views: RemoteViews, id: Int, enabled: Boolean) {
+            views.setInt(id, "setImageAlpha", if (enabled) 255 else 90)
         }
 
         /** The countdown bar, the only part that changes every second. */
