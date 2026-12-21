@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,12 +47,20 @@ import app.vibecheck.session.Session
 import app.vibecheck.session.SessionUi
 import coil.compose.AsyncImage
 
-/** The song playing now, along the bottom of History: its cover, name and countdown, with Skip and Keep. */
+/**
+ * The song playing now, along the bottom of every other page: its cover, name and countdown, with
+ * Skip and Keep. Tapping anywhere else on it goes back to the song.
+ */
 @Composable
-internal fun NowPlayingBar(ui: SessionUi, vm: MainViewModel) {
+internal fun NowPlayingBar(ui: SessionUi, vm: MainViewModel, onOpenSong: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val track = ui.track
-    Column(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainerHigh)
+            .clickable(onClickLabel = "Go to the song", onClick = onOpenSong),
+    ) {
         HorizontalDivider(color = colors.surfaceVariant)
         Row(
             Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -71,7 +80,7 @@ internal fun NowPlayingBar(ui: SessionUi, vm: MainViewModel) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // Problems and progress show here too, because History covers the listening page's own line.
+                // Problems and progress show here too, because the listening page's own line is out of sight.
                 if (ui.status.isNotBlank()) {
                     Text(
                         ui.status,

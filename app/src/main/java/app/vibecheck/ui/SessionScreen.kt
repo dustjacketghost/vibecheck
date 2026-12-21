@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.IconButton
@@ -92,7 +94,7 @@ private const val FLY_OFF_MS = 240
 
 /** The listening screen: a swipeable song card with a ring timer, plus round action buttons. */
 @Composable
-internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onShowHistory: () -> Unit) {
+internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) -> Unit) {
     val context = LocalContext.current
     var showQuickSettings by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
@@ -106,9 +108,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onShowHistory: () -
                 val nameFits = maxWidth >= 51.dp + 112.dp * LocalDensity.current.fontScale
                 AppTitle(compact = true, showName = nameFits)
             }
-            IconButton(onClick = onShowHistory) {
-                Icon(Lucide.History, contentDescription = "History", tint = colors.onSurfaceVariant)
-            }
+            PageMenu(onOpenPage)
             IconButton(onClick = { showQuickSettings = true }) {
                 Icon(Lucide.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
             }
@@ -242,6 +242,29 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onShowHistory: () -
                     showQuickSettings = false
                     shareDebugLog(context)
                 }
+            }
+        }
+    }
+}
+
+/** The menu in the top bar: every other page, with the music still playing. */
+@Composable
+private fun PageMenu(onOpenPage: (Page) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Lucide.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Page.entries.forEach { page ->
+                DropdownMenuItem(
+                    text = { Text(page.label, style = MaterialTheme.typography.titleMedium) },
+                    leadingIcon = { Icon(page.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                    onClick = {
+                        open = false
+                        onOpenPage(page)
+                    },
+                )
             }
         }
     }

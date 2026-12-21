@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import android.Manifest
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -104,12 +106,46 @@ import kotlin.math.roundToInt
 
 private val CLIENT_ID_PATTERN = Regex("^[0-9a-fA-F]{32}$")
 
+/** The pages in the listening page's menu, in the order they're listed. */
+internal enum class Page(val label: String) {
+    HOME("Home"),
+    HISTORY("History"),
+    STATS("Stats"),
+    SETTINGS("Settings");
+
+    val icon: ImageVector
+        @Composable get() = when (this) {
+            HOME -> Lucide.Home
+            HISTORY -> Lucide.History
+            STATS -> Lucide.Stats
+            SETTINGS -> Lucide.Settings
+        }
+}
+
 @Composable
 fun VibeCheckApp(vm: MainViewModel) {
     val session by Session.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     // Kept here so History stays open if the session ends while it's showing.
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    // The page that's open when the song isn't: Home, Stats or Settings. History slides up over any of them.
+    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    // True while looking at another page during a session. The song then sits in the bar at the bottom.
+    var awayFromSong by rememberSaveable { mutableStateOf(false) }
+    // Whether Stats or Settings was opened from the listening page's menu, so Back returns to the song.
+    var openedFromSong by rememberSaveable { mutableStateOf(false) }
+    var wasRunning by rememberSaveable { mutableStateOf(false) }
+
+    fun showSong() {
+        awayFromSong = false
+        page = Page.HOME
+    }
+    LaunchedEffect(session.running) {
+        // A new session opens on its song. When one ends, the page that's open stays open.
+        if (session.running && !wasRunning) showSong()
+        if (!session.running) awayFromSong = false
+        wasRunning = session.running
+    }
 
     LaunchedEffect(vm.message) {
         vm.message?.let {
@@ -125,17 +161,45 @@ fun VibeCheckApp(vm: MainViewModel) {
         }
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    val ready = vm.clientId != null && vm.loggedIn
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (ready && session.running && awayFromSong) NowPlayingBar(session, vm, onOpenSong = ::showSong)
+        },
+    ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when {
                 vm.clientId == null -> SetupScreen(vm)
                 !vm.loggedIn -> LoginScreen(vm)
-                session.running -> SessionScreen(session, vm, onShowHistory = { showHistory = true })
-                else -> HomeScreen(vm, onShowHistory = { showHistory = true })
+                session.running && !awayFromSong -> SessionScreen(session, vm, onOpenPage = { picked ->
+                    if (picked == Page.HISTORY) {
+                        showHistory = true
+                    } else {
+                        page = picked
+                        openedFromSong = true
+                        awayFromSong = true
+                    }
+                })
+                else -> HomeScreen(
+                    vm,
+                    session,
+                    page,
+                    onOpenPage = { picked ->
+                        if (picked == Page.HISTORY) {
+                            showHistory = true
+                        } else {
+                            page = picked
+                            openedFromSong = false
+                        }
+                    },
+                    onBack = { if (session.running && openedFromSong) showSong() else page = Page.HOME },
+                    onOpenSong = ::showSong,
+                )
             }
         }
     }
-    if (showHistory) HistorySheet(vm, session, onDismiss = { showHistory = false })
+    if (showHistory) HistorySheet(vm, session, onOpenSong = ::showSong, onDismiss = { showHistory = false })
 }
 
 // ---------- First run: connect a Spotify developer app ----------
@@ -225,14 +289,23 @@ private fun LoginScreen(vm: MainViewModel) {
     }
 }
 
-// ---------- Pick a playlist ----------
+// ---------- Home, and the pages opened from it ----------
 
+/**
+ * Home, or Stats or Settings when [page] says so. During a session these can be opened from the
+ * listening page's menu, and Home's big button goes back to the song instead of starting one.
+ */
 @Composable
-private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
+private fun HomeScreen(
+    vm: MainViewModel,
+    session: SessionUi,
+    page: Page,
+    onOpenPage: (Page) -> Unit,
+    onBack: () -> Unit,
+    onOpenSong: () -> Unit,
+) {
     val context = LocalContext.current
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showStats by rememberSaveable { mutableStateOf(false) }
 
     // Ask for notification permission (Android 13+) so the Keep / Pause / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -253,7 +326,7 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
             }
             .onFailure { problem ->
                 vm.message = problem.message
-                if (!vm.loading) showSettings = true
+                if (!vm.loading) onOpenPage(Page.SETTINGS)
             }
     }
 
@@ -271,14 +344,16 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
     // Look for an update each time the app is opened or brought back to the front.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkForUpdate() }
 
-    if (showSettings) {
-        SettingsScreen(vm, onBack = { showSettings = false }, onShowHistory = onShowHistory)
+    val listening = session.running
+    if (page == Page.SETTINGS) {
+        SettingsScreen(vm, listening, onBack = onBack, onShowHistory = { onOpenPage(Page.HISTORY) })
         return
     }
-    if (showStats) {
-        StatsScreen(vm, onBack = { showStats = false })
+    if (page == Page.STATS) {
+        StatsScreen(vm, onBack = onBack)
         return
     }
+    BackHandler(enabled = listening, onBack = onOpenSong)
 
     val colors = MaterialTheme.colorScheme
     val accent = LocalAccent.current
@@ -290,9 +365,9 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
     ) {
         Column {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = onShowHistory) { Icon(Lucide.History, contentDescription = "History") }
+                IconButton(onClick = { onOpenPage(Page.HISTORY) }) { Icon(Lucide.History, contentDescription = "History") }
             }
-            vm.update?.let { info -> UpdateCard(info, vm) }
+            vm.update?.let { info -> UpdateCard(info, vm, listening) }
         }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
@@ -301,7 +376,7 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
             AppTitle(height = 76.dp)
             Spacer(Modifier.height(44.dp))
             Surface(
-                onClick = { listen() },
+                onClick = { if (listening) onOpenSong() else listen() },
                 shape = RoundedCornerShape(38.dp),
                 color = Color.Transparent,
                 contentColor = accent.onGradient,
@@ -310,12 +385,18 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text("Listen", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (listening) "Now playing" else "Listen",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
             val playlist = vm.defaultPlaylist
             Text(
                 when {
+                    listening -> session.playlist?.name.orEmpty() +
+                        if (session.position > 0 && session.total > 0) " · ${session.position} of ${session.total}" else ""
                     playlist != null -> "${playlist.name} · ${playlist.trackCount} songs"
                     vm.defaultPlaylistName != null -> vm.defaultPlaylistName!!
                     else -> "Pick a playlist in Settings"
@@ -329,7 +410,8 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
             )
             // Whether Listen will tidy the playlist, so it's clear before starting. Tap to change it.
             val cleanUpStatus = when {
-                playlist == null -> null
+                // The session goes by the settings it started with, so the ones for next time could mislead here.
+                listening || playlist == null -> null
                 !vm.cleanUp -> "Clean-up off"
                 !vm.canEdit(playlist) -> "Clean-up off for this playlist (it isn't yours)"
                 else -> vm.keepers?.let { "Clean-up on · kept songs go to ${it.name}" } ?: "Clean-up on · pick where kept songs go"
@@ -344,14 +426,14 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { showSettings = true }
+                        .clickable { onOpenPage(Page.SETTINGS) }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HomePill("Stats", Lucide.Stats, Modifier.weight(1f)) { showStats = true }
-                HomePill("Settings", Lucide.Settings, Modifier.weight(1f)) { showSettings = true }
+                HomePill("Stats", Lucide.Stats, Modifier.weight(1f)) { onOpenPage(Page.STATS) }
+                HomePill("Settings", Lucide.Settings, Modifier.weight(1f)) { onOpenPage(Page.SETTINGS) }
             }
         }
         Spacer(Modifier.height(48.dp))
@@ -361,7 +443,7 @@ private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
 
 /** An outlined pill under Listen on the home screen. */
 @Composable
-private fun HomePill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+private fun HomePill(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
@@ -493,7 +575,7 @@ internal fun ColorPicker(vm: MainViewModel) {
 }
 
 @Composable
-private fun UpdateCard(info: UpdateInfo, vm: MainViewModel) {
+private fun UpdateCard(info: UpdateInfo, vm: MainViewModel, listening: Boolean) {
     val context = LocalContext.current
     var askForPermission by remember { mutableStateOf(false) }
     val progress = vm.updateProgress
@@ -515,6 +597,9 @@ private fun UpdateCard(info: UpdateInfo, vm: MainViewModel) {
             if (progress != null) {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 Text("Downloading… ${(progress * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+            } else if (listening) {
+                // Installing restarts VibeCheck, which would cut the session off.
+                Text("Stop listening first, then update here.", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             } else {
                 Button(onClick = {
                     if (context.packageManager.canRequestPackageInstalls()) vm.installUpdate(context) else askForPermission = true
