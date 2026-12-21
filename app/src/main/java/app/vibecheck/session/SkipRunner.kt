@@ -203,7 +203,7 @@ class SkipRunner(
         val l = listen ?: return
         listen = null
         val row = l.toListen(now(), sessionId, playlist)
-        l.savedId = withContext(Dispatchers.IO) { ListenStats.add(row) }
+        l.savedId = withContext(Dispatchers.IO) { ListenStats.add(row, l.artistIds) }
     }
 
     /**
@@ -906,7 +906,13 @@ class SkipRunner(
 
     private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
         saveListen()
-        listen = ListenTracker(queue[newIndex], songsLeft = queue.size - newIndex - 1, clock = now(), playing = state.isPlaying)
+        listen = ListenTracker(
+            queue[newIndex],
+            songsLeft = queue.size - newIndex - 1,
+            clock = now(),
+            playing = state.isPlaying,
+            artistIds = state.track?.artistIds.orEmpty(),
+        )
         index = newIndex
         recoveredThisSong = false
         kept = false

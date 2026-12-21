@@ -96,6 +96,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("genres_from_musicbrainz", false)
         set(value) = sp.edit { putBoolean("genres_from_musicbrainz", value) }
 
+    /** When Spotify said song lookups (genres and explicit badges) may start again. 0 if they aren't paused. */
+    var songLookupsPausedUntil: Long
+        get() = sp.getLong("song_lookups_paused_until", 0L)
+        set(value) = sp.edit { putLong("song_lookups_paused_until", value) }
+
     /** StatKey names of the stats hidden on the Stats page. */
     var hiddenStats: Set<String>
         get() = sp.getStringSet("hidden_stats", null)?.toSet() ?: emptySet()
