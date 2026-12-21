@@ -20,10 +20,31 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # "basic" keeps Gradle's download cache on GitHub's own open-source cache, like v4 did.
+      # "external": the steps below keep Gradle's downloads instead. Gradle's own cache started from
+      # nothing after every change to app/build.gradle.kts, and so at every new version number.
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
+          cache-provider: external
+
+      # Names the saved downloads after what the build uses, leaving out the app's version number.
+      - name: Work out which downloads this build needs
+        id: deps
+        run: |
+          HASH=$(grep -v 'versionName = ' app/build.gradle.kts \
+            | cat - build.gradle.kts settings.gradle.kts gradle/wrapper/gradle-wrapper.properties \
+            | sha256sum | cut -c1-16)
+          echo "key=gradle-downloads-$RUNNER_OS-$HASH" >> "$GITHUB_OUTPUT"
+
+      # If a tool or library changed, the newest older set is used and only the difference is downloaded.
+      - name: Get the saved downloads
+        id: downloads
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.deps.outputs.key }}
+          restore-keys: gradle-downloads-${{ runner.os }}-
 
       - name: Set up signing key
         env:
@@ -42,6 +63,17 @@ jobs:
           VIBECHECK_KEY_ALIAS: ${{ secrets.VIBECHECK_KEY_ALIAS }}
           VIBECHECK_KEY_PASSWORD: ${{ secrets.VIBECHECK_KEY_PASSWORD }}
         run: ./gradlew assembleRelease
+
+      # Only main saves, because pull requests can read main's downloads but not each other's.
+      - name: Save the downloads for next time
+        if: github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
 
       - name: Name the APK
         run: |
