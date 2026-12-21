@@ -50,8 +50,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var startPercent by mutableIntStateOf(prefs.startPercent)
         private set
     var extraSeconds by mutableIntStateOf(prefs.extraSeconds)
-    var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
         private set
+    var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
         private set
     var accent by mutableStateOf(Accent.fromName(prefs.accent))
         private set
