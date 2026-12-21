@@ -60,6 +60,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -120,8 +122,6 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
             ui = ui,
             onKeep = { Session.send(Command.Keep) },
             onSkip = { Session.send(Command.SkipNow) },
-            extraSeconds = vm.extraSeconds,
-            onAddTime = vm::addTime,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
         )
 
@@ -139,6 +139,16 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
+        }
+
+        // Add-time pills: a short and a long amount, both set in settings. They only work while the countdown runs.
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        ) {
+            val counting = ui.secondsLeft != null
+            AddTimePill(vm.extraSeconds, enabled = counting, onClick = vm::addTime)
+            if (vm.longExtraSeconds > 0) AddTimePill(vm.longExtraSeconds, enabled = counting, onClick = vm::addLongTime)
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -194,8 +204,6 @@ private fun SwipeCard(
     ui: SessionUi,
     onKeep: () -> Unit,
     onSkip: () -> Unit,
-    extraSeconds: Int,
-    onAddTime: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = ui.track
@@ -305,23 +313,40 @@ private fun SwipeCard(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            Row(Modifier.align(Alignment.TopEnd).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // A small "+" beside the countdown adds the time chosen in settings.
-                if (ui.secondsLeft != null) {
-                    Surface(
-                        onClick = onAddTime,
-                        shape = CircleShape,
-                        color = colors.background,
-                        contentColor = colors.primary,
-                        modifier = Modifier.padding(end = 6.dp).size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Lucide.AddTime, contentDescription = "Add $extraSeconds seconds", modifier = Modifier.size(24.dp))
-                        }
-                    }
-                }
-                RingTimer(ui)
-            }
+            RingTimer(ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+    }
+}
+
+/** A pill above the media buttons that gives the song playing now [seconds] more. */
+@Composable
+private fun AddTimePill(seconds: Int, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.5.dp, colors.outline),
+        modifier = Modifier
+            .height(40.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
+            .semantics { contentDescription = "Add $seconds seconds" },
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Lucide.AddTime, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+            Text(
+                "+${seconds}s",
+                fontSize = 15.sp,
+                fontFamily = SpaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
         }
     }
 }

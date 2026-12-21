@@ -41,10 +41,15 @@ class Prefs(context: Context) {
         get() = sp.getString("accent", null)
         set(value) = sp.edit { putString("accent", value) }
 
-    /** How many seconds the "+" button on the listening page adds to the countdown. */
+    /** How many seconds the short add-time button on the listening page adds to the countdown. */
     var extraSeconds: Int
         get() = sp.getInt("extra_seconds", 10)
         set(value) = sp.edit { putInt("extra_seconds", value) }
+
+    /** How many seconds the long add-time button adds. 0 hides that button. */
+    var longExtraSeconds: Int
+        get() = sp.getInt("long_extra_seconds", 45)
+        set(value) = sp.edit { putInt("long_extra_seconds", value) }
 
     /** Whether the words under the Skip, Undo, Pause and Keep buttons show. */
     var showButtonLabels: Boolean
