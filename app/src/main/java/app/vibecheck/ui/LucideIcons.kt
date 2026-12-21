@@ -7,7 +7,7 @@ import app.vibecheck.R
 
 /**
  * The app's icons, as Hads picked them on the icon picks page. Most come from Lucide and Lucide
- * Extended; others come from Solar, Font Awesome, Radix, UIX, Myna UI and coolicons. Each drawing in
+ * Extended; others come from Solar, Font Awesome, Radix, UIX, Myna UI, coolicons, Material Symbols, Ionicons and Majesticons. Each drawing in
  * res/drawable/lc_*.xml names its icon set and license at the top. See README, Credits.
  */
 object Lucide {
