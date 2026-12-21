@@ -66,6 +66,9 @@ class SkipRunner(
 
     /** Every song as loaded, in playlist order, and the version tag of the copy saved on the phone. */
     private val cache = PlaylistCache(context)
+    private val loader = PlaylistLoader(client, cache)
+    /** What the kept-songs playlist already holds, so a song is never added to it twice. Not used for Liked Songs. */
+    private val keepersSongs = keepers?.takeIf { !it.isLikedSongs }?.let { PlaylistContents(client, loader, it) }
     private var allEntries: List<PlaylistEntry> = emptyList()
     private var savedSnapshot: String? = null
     /** How many items the playlist held as loaded, counting songs Spotify can't play. */
@@ -140,10 +143,15 @@ class SkipRunner(
                 status("Finishing the last clean-up…")
                 TidyQueue.waitUntilDone(TIDY_ON_START_MS)
             }
+            // A kept song is added to the kept-songs playlist and then taken out of this one. If
+            // they were the same playlist, taking it out would remove the copy just added too.
+            if (keepers != null && keepers.id == playlist.id) {
+                return "Kept songs can't move to the playlist you're listening to. Pick another place for them in Settings."
+            }
             withContext(Dispatchers.IO) { runCatching { ListenStats.prepare() } }
             DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, start at ${config.startAt}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
             val all = loadSongs()
-            queue = config.sort.sort(all).drop((config.startAt - 1).coerceAtLeast(0))
+            queue = withContext(Dispatchers.Default) { config.sort.sort(all).drop((config.startAt - 1).coerceAtLeast(0)) }
             if (queue.isEmpty()) {
                 return if (all.isEmpty() && playlist.trackCount > 0) {
                     "Spotify didn't send the songs in ${playlist.name}. It only shares the songs of playlists you own."
@@ -206,91 +214,13 @@ class SkipRunner(
         l.savedId = withContext(Dispatchers.IO) { ListenStats.add(row, l.artistIds) }
     }
 
-    /**
-     * The playlist's songs: the copy saved on the phone if the playlist hasn't changed since.
-     * If it has only grown, just the new songs at the end are loaded and added to the copy.
-     * Otherwise everything is loaded from Spotify and saved for next time.
-     */
+    /** The playlist's songs, from the copy saved on the phone where that's still right. See [PlaylistLoader]. */
     private suspend fun loadSongs(): List<PlaylistEntry> {
-        status("Checking ${playlist.name}…")
-        val snapshot = attempt { client.playlistSnapshot(playlist.id) }
-        val saved = if (config.reloadSongs) null else cache.load(playlist.id)
-        var total = 0
-        val all = when {
-            saved != null && snapshot != null && saved.snapshot == snapshot -> {
-                DebugLog.i("Using ${saved.entries.size} saved songs; the playlist hasn't changed")
-                total = savedTotal(saved)
-                saved.entries
-            }
-            else -> {
-                val topped = if (saved != null && snapshot != null) attempt { topUp(saved) } else null
-                val entries = if (topped != null) {
-                    total = topped.second
-                    topped.first
-                } else {
-                    DebugLog.i(
-                        when {
-                            config.reloadSongs -> "Reloading songs, as asked"
-                            snapshot == null -> "Couldn't get the playlist's version; loading songs"
-                            saved != null -> "The playlist changed since songs were saved; loading songs"
-                            else -> "No saved songs yet; loading songs"
-                        }
-                    )
-                    status("Loading songs…")
-                    val (loaded, count) = client.playlistEntries(playlist.id) { done, of ->
-                        if (of > 0) status("Loading songs… $done of $of")
-                    }
-                    total = count
-                    loaded
-                }
-                if (snapshot != null && entries.isNotEmpty()) cache.save(playlist.id, snapshot, total, entries)
-                else cache.delete(playlist.id)
-                entries
-            }
-        }
-        allEntries = all
-        loadedTotal = total
-        savedSnapshot = snapshot.takeIf { all.isNotEmpty() }
-        return all
-    }
-
-    /** How many items the playlist held when [saved] was made. Older copies didn't keep it. */
-    private fun savedTotal(saved: PlaylistCache.Saved): Int =
-        if (saved.total >= 0) saved.total else (saved.entries.maxOfOrNull { it.position } ?: -1) + 1
-
-    /**
-     * When a playlist changed only by songs being added at the end, loads just those and adds
-     * them to [saved]. Returns null, so everything gets loaded, if anything else might have
-     * changed. To check, it compares the first, a middle, and the last saved page with Spotify:
-     * if a song was removed or moved before the end, the songs after it sit in other places.
-     */
-    private suspend fun topUp(saved: PlaylistCache.Saved): Pair<List<PlaylistEntry>, Int>? {
-        val oldTotal = savedTotal(saved)
-        if (oldTotal < 300 || saved.entries.isEmpty()) return null
-        status("Checking for new songs…")
-        val savedUris = saved.entries.associate { it.position to it.track.uri }
-        val lastOffset = ((oldTotal - 1) / 100) * 100
-        var newTotal = 0
-        for (offset in listOf(0, (oldTotal / 200) * 100, lastOffset).distinct()) {
-            val page = client.playlistPage(playlist.id, offset)
-            if (offset == lastOffset) newTotal = page.total
-            val end = minOf(offset + page.itemCount, oldTotal)
-            val expected = savedUris.filterKeys { it in offset until end }
-            val actual = page.entries.filter { it.position < end }.associate { it.position to it.track.uri }
-            if (page.itemCount < minOf(100, oldTotal - offset) || expected != actual) {
-                DebugLog.i("Songs were removed or moved in the playlist, not just added at the end")
-                return null
-            }
-        }
-        if (newTotal < oldTotal) return null
-        val added = newTotal - oldTotal
-        DebugLog.i("The playlist grew from $oldTotal to $newTotal items; loading only the new ones")
-        if (added == 0) return saved.entries to oldTotal
-        status("Adding $added new songs…")
-        val (fresh, total) = client.playlistEntries(playlist.id, from = oldTotal) { done, of ->
-            if (of > 0) status("Adding new songs… $done of $of")
-        }
-        return (saved.entries + fresh) to total
+        val loaded = loader.load(playlist, config.reloadSongs) { status(it) }
+        allEntries = loaded.entries
+        loadedTotal = loaded.total
+        savedSnapshot = loaded.snapshot
+        return loaded.entries
     }
 
     /**
@@ -327,12 +257,14 @@ class SkipRunner(
         lostSince = 0L
         startedPlayback = true
         showComing(from)
-        askedAt = now()
+        // Set before asking, so that if the request fails, the usual wait and second try still follow.
+        batchStartedAt = now()
+        askedAt = batchStartedAt
+        retriedStart = false
         client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
         batchStartedAt = now()
         askedAt = batchStartedAt
         lastPoll = batchStartedAt
-        retriedStart = false
     }
 
     /** Puts song [i] on the card before Spotify plays it. The first song of a session waits for Spotify. */
@@ -561,28 +493,16 @@ class SkipRunner(
         // Saved before anything is removed, so a song never leaves the playlist without a trace.
         saveToHistory(d)
         if (keepers == null) return
-        val uri = d.entry.track.uri
         try {
             if (d.kept) {
-                if (keepers.isLikedSongs) {
-                    // A song that was already liked stays liked if this keep is undone.
-                    if (!client.isInLibrary(uri)) {
-                        client.saveToLibrary(uri)
-                        d.addedTo = keepers.id
-                    }
-                } else {
-                    client.addToPlaylist(keepers.id, uri)
-                    d.addedTo = keepers.id
-                }
+                val added = addToKeepers(d.entry.track.uri)
+                if (added) d.addedTo = keepers.id
+                // Undo keep in History goes by this, so it never takes out a copy that was there before.
+                withContext(Dispatchers.IO) { SongHistory.setKeepAdded(d.time, added) }
             }
             if (d.undone) return
             // A kept song only leaves the playlist once it's safely in the keepers playlist.
-            val snapshot = client.removeFromPlaylist(playlist.id, uri)
-            d.removedFromPlaylist = true
-            val position = d.entry.position - removedPositions.count { it < d.entry.position }
-            removedPositions += d.entry.position
-            withContext(Dispatchers.IO) { SongHistory.setRemoved(d.time, position) }
-            updateSavedSongs(snapshot)
+            removeFromPlaylist(d)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -598,26 +518,110 @@ class SkipRunner(
         }
     }
 
+    /**
+     * Puts a kept song in the keepers playlist or Liked Songs. False if it was there already, so
+     * nothing was added, and Undo has nothing to take back out.
+     */
+    private suspend fun addToKeepers(uri: String): Boolean {
+        val keepers = keepers ?: return false
+        if (keepers.isLikedSongs) {
+            if (client.isInLibrary(uri)) return false
+            client.saveToLibrary(uri)
+            return true
+        }
+        if (keepersSongs?.has(uri) == true) {
+            DebugLog.i("Kept song is already in the kept-songs playlist; not adding it again")
+            return false
+        }
+        client.addToPlaylist(keepers.id, uri)
+        keepersSongs?.added(uri)
+        return true
+    }
+
+    /**
+     * Takes [d]'s song out of the playlist. Spotify takes out every copy of a song at once, so if
+     * the playlist holds it more than once, the other copies are put back where they were.
+     */
+    private suspend fun removeFromPlaylist(d: Decision) {
+        val uri = d.entry.track.uri
+        val others = allEntries.filter {
+            it.track.uri == uri && it.position != d.entry.position && it.position !in removedPositions
+        }
+        val itemsBefore = loadedTotal - removedPositions.size
+        var snapshot = client.removeFromPlaylist(playlist.id, uri)
+        d.removedFromPlaylist = true
+        val position = d.entry.position - removedPositions.count { it < d.entry.position }
+        removedPositions += d.entry.position
+        withContext(Dispatchers.IO) { SongHistory.setRemoved(d.time, position) }
+        if (others.isNotEmpty()) snapshot = putCopiesBack(d, others, itemsBefore, snapshot)
+        updateSavedSongs(snapshot)
+    }
+
+    /**
+     * After a removal that may have taken [others], the other copies of the same song, out too:
+     * checks how many items left the playlist and puts those copies back in their places.
+     * Returns the playlist's newest version tag.
+     */
+    private suspend fun putCopiesBack(d: Decision, others: List<PlaylistEntry>, itemsBefore: Int, afterRemoval: String?): String? {
+        val uri = d.entry.track.uri
+        val itemsNow = attempt { client.playlistVersion(playlist.id) }?.total
+        if (itemsNow == itemsBefore - 1) {
+            DebugLog.i("Song ${d.index + 1} is in the playlist ${others.size + 1} times; Spotify took out one copy")
+            return afterRemoval
+        }
+        if (itemsNow != itemsBefore - 1 - others.size) {
+            // The count doesn't fit either way, so the playlist was changed elsewhere too. Putting
+            // the copies back is the safe side: at worst the song is in once too often. The saved
+            // copy can't be trusted any more, so the next session loads the songs fresh.
+            DebugLog.e("Playlist holds ${itemsNow ?: "an unknown number of"} items after a removal, expected ${itemsBefore - 1 - others.size}; dropping the saved songs")
+            savedSnapshot = null
+            cache.delete(playlist.id)
+        }
+        DebugLog.i("Song ${d.index + 1} is in the playlist ${others.size + 1} times; putting the other ${others.size} back")
+        var snapshot = afterRemoval
+        removedPositions += others.map { it.position }
+        for ((n, copy) in others.sortedBy { it.position }.withIndex()) {
+            val place = copy.position - removedPositions.count { it < copy.position }
+            try {
+                snapshot = client.addToPlaylist(playlist.id, uri, place)
+                removedPositions -= copy.position
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e("Couldn't put another copy of song ${d.index + 1} back", e)
+                // Listed in History as taken out, so it can be put back from there.
+                val lost = historyItem(copy.track, time = System.currentTimeMillis() + n, kept = false, explicit = d.explicit)
+                    .copy(removed = true, position = place)
+                withContext(Dispatchers.IO) { SongHistory.add(lost) }
+                Session.update {
+                    it.copy(lastAction = "Spotify took every copy of ${copy.track.name} out of ${playlist.name}. One couldn't be put back, but you can put it back from History.")
+                }
+            }
+        }
+        return snapshot
+    }
+
     /** The song isn't marked as taken out until it has been. See [tidy]. */
     private suspend fun saveToHistory(d: Decision) {
-        val track = d.entry.track
-        val item = HistoryItem(
-            time = d.time,
-            trackUri = track.uri,
-            trackName = track.name,
-            artists = track.artists,
-            imageUrl = track.imageUrl,
-            sourceId = playlist.id,
-            sourceName = playlist.name,
-            kept = d.kept,
-            keepersName = if (d.kept) keepers?.name else null,
-            keepersId = if (d.kept) keepers?.id else null,
-            removed = false,
-            position = null,
-            explicit = d.explicit,
-        )
+        val item = historyItem(d.entry.track, d.time, d.kept, d.explicit)
         withContext(Dispatchers.IO) { SongHistory.add(item) }
     }
+
+    private fun historyItem(track: Track, time: Long, kept: Boolean, explicit: Boolean?) = HistoryItem(
+        time = time,
+        trackUri = track.uri,
+        trackName = track.name,
+        artists = track.artists,
+        imageUrl = track.imageUrl,
+        sourceId = playlist.id,
+        sourceName = playlist.name,
+        kept = kept,
+        keepersName = if (kept) keepers?.name else null,
+        keepersId = if (kept) keepers?.id else null,
+        removed = false,
+        position = null,
+        explicit = explicit,
+    )
 
     private fun undoLabel(kept: Boolean, entry: PlaylistEntry) = "Undo ${if (kept) "keep" else "skip"}: ${entry.track.name}"
 
@@ -706,7 +710,12 @@ class SkipRunner(
                 updateSavedSongs(snapshot)
             }
             d.addedTo?.let { id ->
-                if (id == Playlist.LIKED_SONGS_ID) client.removeFromLibrary(uri) else client.removeFromPlaylist(id, uri)
+                if (id == Playlist.LIKED_SONGS_ID) {
+                    client.removeFromLibrary(uri)
+                } else {
+                    client.removeFromPlaylist(id, uri)
+                    if (id == keepers?.id) keepersSongs?.removed(uri)
+                }
                 d.addedTo = null
             }
             withContext(Dispatchers.IO) { SongHistory.remove(d.time) }

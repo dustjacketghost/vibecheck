@@ -410,7 +410,7 @@ private fun HomeScreen(
                 listening || playlist == null -> null
                 !vm.cleanUp -> "Clean-up off"
                 !vm.canEdit(playlist) -> "Clean-up off for this playlist (it isn't yours)"
-                else -> vm.keepers?.let { "Clean-up on · kept songs go to ${it.name}" } ?: "Clean-up on · pick where kept songs go"
+                else -> vm.keepersFor(playlist)?.let { "Clean-up on · kept songs go to ${it.name}" } ?: "Clean-up on · pick where kept songs go"
             }
             if (cleanUpStatus != null) {
                 Text(

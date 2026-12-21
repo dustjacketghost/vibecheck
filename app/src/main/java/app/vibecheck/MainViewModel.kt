@@ -24,6 +24,8 @@ import app.vibecheck.session.Command
 import app.vibecheck.session.Haptic
 import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.Haptics
+import app.vibecheck.session.PlaylistContents
+import app.vibecheck.session.PlaylistLoader
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
@@ -50,6 +52,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val playlistCache = PlaylistCache(app)
     private val client = SpotifyClient.get(app)
+    private val playlistLoader = PlaylistLoader(client, playlistCache)
 
     var clientId by mutableStateOf(prefs.clientId)
         private set
@@ -143,6 +146,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (id == Playlist.LIKED_SONGS_ID) Playlist.LikedSongs else playlists.firstOrNull { it.id == id }
         }
 
+    /**
+     * Where kept songs go while listening to [playlist]. Null if nothing is picked, or if the pick
+     * is [playlist] itself: a kept song is added there and then taken out of the playlist being
+     * played, which would remove the copy just added too.
+     */
+    fun keepersFor(playlist: Playlist): Playlist? = keepers?.takeIf { it.id != playlist.id }
+
     fun updateKeepers(playlist: Playlist) {
         keepersId = playlist.id
         prefs.keepersId = playlist.id
@@ -163,8 +173,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val playlist = defaultPlaylist
             ?: return Result.failure(IllegalStateException(if (loading) "Still loading your playlists…" else "Pick a playlist in Settings first."))
         val cleaning = cleanUp && canEdit(playlist)
-        if (cleaning && keepers == null) return Result.failure(IllegalStateException("Pick where kept songs go in Settings first."))
-        return Result.success(SessionConfig(playlist, sortOrder, 1, if (cleaning) keepers else null, reloadSongs))
+        val target = if (cleaning) keepersFor(playlist) else null
+        if (cleaning && target == null) {
+            val problem = if (keepers == null) {
+                "Pick where kept songs go in Settings first."
+            } else {
+                "Kept songs can't move to the playlist you're listening to. Pick another place for them in Settings."
+            }
+            return Result.failure(IllegalStateException(problem))
+        }
+        return Result.success(SessionConfig(playlist, sortOrder, 1, target, reloadSongs))
     }
 
     fun startSession(context: Context, config: SessionConfig) {
@@ -242,13 +260,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var historyStats by mutableStateOf<HistoryStats?>(null)
         private set
 
-    fun loadHistoryStats() {
-        viewModelScope.launch { historyStats = withContext(Dispatchers.IO) { SongHistory.stats() } }
+    /**
+     * Runs History work that reads or changes its database. If the database fails, the person
+     * gets a message and the app stays open.
+     */
+    private fun historyWork(failure: String, work: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e(failure, e)
+                message = "$failure. Try again, and share the debug log if it keeps happening."
+            }
+        }
     }
 
-    /** How many songs new limits would drop right away, so Settings can ask first. */
-    suspend fun songsPastLimits(days: Int, songs: Int, mb: Int): Int =
+    fun loadHistoryStats() {
+        historyWork("Couldn't read History's size") { historyStats = withContext(Dispatchers.IO) { SongHistory.stats() } }
+    }
+
+    /** How many songs new limits would drop right away, so Settings can ask first. Null if History couldn't be read. */
+    suspend fun songsPastLimits(days: Int, songs: Int, mb: Int): Int? = try {
         withContext(Dispatchers.IO) { SongHistory.countPastLimits(days, songs, mb) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DebugLog.e("Couldn't count the songs past History's limits", e)
+        message = "Couldn't read History. Try again, and share the debug log if it keeps happening."
+        null
+    }
 
     fun updateHistoryLimits(days: Int, songs: Int, mb: Int) {
         historyMaxDays = days
@@ -257,7 +299,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.historyMaxDays = days
         prefs.historyMaxSongs = songs
         prefs.historyMaxMb = mb
-        viewModelScope.launch {
+        historyWork("Couldn't apply History's new limits") {
             withContext(Dispatchers.IO) { SongHistory.trim() }
             history = withContext(Dispatchers.IO) { SongHistory.all() }
             historyStats = withContext(Dispatchers.IO) { SongHistory.stats() }
@@ -265,7 +307,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearHistory() {
-        viewModelScope.launch {
+        historyWork("Couldn't clear History") {
             withContext(Dispatchers.IO) { SongHistory.clear() }
             history = emptyList()
             historyStats = withContext(Dispatchers.IO) { SongHistory.stats() }
@@ -274,7 +316,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadHistory() {
-        viewModelScope.launch {
+        historyWork("Couldn't open History") {
             history = withContext(Dispatchers.IO) { SongHistory.all() }
             lookUpExplicit()
         }
@@ -282,7 +324,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Loads History again after listening adds a song or takes one back, while History is open. */
     fun refreshHistory() {
-        viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
+        historyWork("Couldn't refresh History") { history = withContext(Dispatchers.IO) { SongHistory.all() } }
     }
 
     /** Songs already asked about since the app started, so ones Spotify doesn't know aren't asked for again. */
@@ -427,8 +469,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 DebugLog.e(failure, e)
                 historyNotice = HistoryNotice(e.message ?: "$failure.")
             } finally {
-                history = withContext(Dispatchers.IO) { SongHistory.all() }
-                restoring = null
+                try {
+                    history = withContext(Dispatchers.IO) { SongHistory.all() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DebugLog.e("Couldn't reload History", e)
+                } finally {
+                    restoring = null
+                }
             }
         }
     }
@@ -466,10 +515,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             historyNotice = HistoryNotice("Pick where kept songs go in Settings first.")
             return
         }
+        if (target.id == item.sourceId) {
+            historyNotice = HistoryNotice("Kept songs go to ${target.name}, which this song came from. Pick another place for them in Settings.")
+            return
+        }
         historyChange(item, "Couldn't keep the song") {
             val added = addToKeepers(target.id, item.trackUri)
             withContext(Dispatchers.IO) {
-                SongHistory.update(item.time) { it.copy(kept = true, keepersName = target.name, keepersId = target.id) }
+                SongHistory.update(item.time) {
+                    it.copy(kept = true, keepersName = target.name, keepersId = target.id, keepAdded = added)
+                }
             }
             Session.send(Command.HistoryKept(item.time, kept = true, addedTo = target.id.takeIf { added }))
             DebugLog.i("Kept a song after all from History")
@@ -495,17 +550,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             historyNotice = HistoryNotice("Couldn't find ${item.keepersName} in your playlists.")
             return
         }
+        // The song was in the kept-songs playlist before it was kept, so the keep added nothing
+        // and there's nothing to take out. Taking it out anyway would remove that earlier copy.
+        val thereBefore = item.keepAdded == false
         historyChange(item, "Couldn't undo the keep") {
-            removeFromKeepers(id, item.trackUri)
+            if (!thereBefore) removeFromKeepers(id, item.trackUri)
             withContext(Dispatchers.IO) {
-                SongHistory.update(item.time) { it.copy(kept = false, keepersName = null, keepersId = null) }
+                SongHistory.update(item.time) { it.copy(kept = false, keepersName = null, keepersId = null, keepAdded = null) }
             }
             Session.send(Command.HistoryKept(item.time, kept = false, addedTo = null))
             DebugLog.i("Undid a keep from History")
-            HistoryNotice("Took “${item.trackName}” out of ${item.keepersName}") {
+            val text = if (thereBefore) {
+                "“${item.trackName}” was already in ${item.keepersName} before you kept it, so it stays there"
+            } else {
+                "Took “${item.trackName}” out of ${item.keepersName}"
+            }
+            HistoryNotice(text) {
                 historyChange(item, "Couldn't undo that") {
-                    val added = addToKeepers(id, item.trackUri)
-                    withContext(Dispatchers.IO) { SongHistory.update(item.time) { item } }
+                    val added = !thereBefore && addToKeepers(id, item.trackUri)
+                    withContext(Dispatchers.IO) { SongHistory.update(item.time) { item.copy(keepAdded = added) } }
                     Session.send(Command.HistoryKept(item.time, kept = true, addedTo = id.takeIf { added }))
                     null
                 }
@@ -542,14 +605,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Adds a song to a keepers playlist or Liked Songs. False if it was already liked. */
+    /**
+     * Adds a song to a keepers playlist or Liked Songs. False if it was there already, so nothing
+     * was added. Spotify takes out every copy of a song at once, so a second copy would mean a
+     * later Undo also removes the first.
+     */
     private suspend fun addToKeepers(playlistId: String, trackUri: String): Boolean {
         if (playlistId == Playlist.LIKED_SONGS_ID) {
             if (client.isInLibrary(trackUri)) return false
             client.saveToLibrary(trackUri)
         } else {
+            val playlist = playlists.firstOrNull { it.id == playlistId }
+                ?: Playlist(id = playlistId, uri = "spotify:playlist:$playlistId", name = "your kept songs")
+            if (PlaylistContents(client, playlistLoader, playlist).has(trackUri)) return false
+            // The saved copy of that playlist stays. Its version tag no longer matches, so the next
+            // load fetches the songs added since.
             client.addToPlaylist(playlistId, trackUri)
-            playlistCache.delete(playlistId)
         }
         return true
     }
@@ -575,7 +646,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun logOut() {
         prefs.clearTokens()
         playlistCache.clearAll()
-        viewModelScope.launch(Dispatchers.IO) { SongHistory.clear() }
+        historyWork("Couldn't clear History") { withContext(Dispatchers.IO) { SongHistory.clear() } }
         history = emptyList()
         loggedIn = false
         playlists = emptyList()
