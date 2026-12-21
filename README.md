@@ -102,3 +102,7 @@ The APK ends up in `app/build/outputs/apk/debug/`.
 
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten, used under the SIL Open Font License 1.1. Its license ships in the app at `app/src/main/assets/licenses/SpaceGrotesk-OFL.txt`.
 - Icons from [Lucide](https://lucide.dev) by Lucide Icons and Contributors, and [Lucide Extended](https://github.com/applifted/lucide-extended) by Applifted, used under the ISC License (some Lucide icons come from Feather, MIT License). Their licenses ship in the app at `app/src/main/assets/licenses/`.
+
+## License
+
+VibeCheck is free software under the [GNU General Public License v3.0](LICENSE). You may use, share and change it, but anything you build from it and share must also be released under GPL 3.0, with its source code. The fonts and icons listed under Credits keep their own licenses.
