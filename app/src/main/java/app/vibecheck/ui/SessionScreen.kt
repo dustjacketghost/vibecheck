@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
@@ -177,6 +178,12 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
+                HorizontalDivider()
+                // Sharing the log leaves the session and the music running.
+                ActionRow(Lucide.Debug, "Share debug log", "Music keeps playing") {
+                    showQuickSettings = false
+                    shareDebugLog(context)
+                }
             }
         }
     }
