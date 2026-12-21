@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +67,6 @@ import app.vibecheck.MainViewModel
 import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.SortOrder
 import app.vibecheck.spotify.Playlist
-import app.vibecheck.update.Updater
 import kotlinx.coroutines.launch
 
 private enum class SettingsTab(val label: String) { PLAYLIST("Playlist"), LISTENING("Listening"), LOOK("Look"), APP("App") }
@@ -413,6 +413,8 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
 private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.loadHistoryStats() }
+    // "Checked just now" shouldn't still be there the next time this tab opens.
+    DisposableEffect(Unit) { onDispose { vm.clearUpdateCheck() } }
     TabColumn {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Card(
@@ -431,11 +433,7 @@ private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> U
             ) {
                 ActionRow(Lucide.Reload, "Reload playlists", if (vm.loading) "Loading…" else "Get your latest playlists from Spotify", vm::loadPlaylists)
                 HorizontalDivider()
-                ActionRow(
-                    Lucide.Update,
-                    if (vm.checkingForUpdate) "Checking…" else "Check for updates",
-                    "Version ${Updater.currentVersion}",
-                ) { if (!vm.checkingForUpdate) vm.checkForUpdate(force = true) }
+                UpdateRow(vm, listening)
                 HorizontalDivider()
                 ActionRow(Lucide.Debug, "Share debug log", "Send it to Claude when something goes wrong") { shareDebugLog(context) }
                 HorizontalDivider()

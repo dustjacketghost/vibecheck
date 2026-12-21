@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,8 +49,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -100,7 +97,6 @@ import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionUi
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
-import app.vibecheck.update.UpdateInfo
 import app.vibecheck.update.Updater
 import kotlin.math.roundToInt
 
@@ -357,7 +353,7 @@ private fun HomeScreen(
 
     val colors = MaterialTheme.colorScheme
     val accent = LocalAccent.current
-    // The logo and pills sit in the middle of the screen, and scroll if an update card pushes them down.
+    // The logo and pills sit in the middle of the screen, and scroll if the update bar pushes them down.
     BoxWithConstraints(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(16.dp),
@@ -367,7 +363,7 @@ private fun HomeScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = { onOpenPage(Page.HISTORY) }) { Icon(Lucide.History, contentDescription = "History") }
             }
-            vm.update?.let { info -> UpdateCard(info, vm, listening) }
+            vm.update?.let { info -> UpdateBar(info, vm, listening) }
         }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
@@ -571,62 +567,6 @@ internal fun ColorPicker(vm: MainViewModel) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun UpdateCard(info: UpdateInfo, vm: MainViewModel, listening: Boolean) {
-    val context = LocalContext.current
-    var askForPermission by remember { mutableStateOf(false) }
-    val progress = vm.updateProgress
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Update available", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(info.title, style = MaterialTheme.typography.bodyMedium)
-            if (info.notes.isNotBlank()) {
-                Text(
-                    info.notes,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (progress != null) {
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Text("Downloading… ${(progress * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-            } else if (listening) {
-                // Installing restarts VibeCheck, which would cut the session off.
-                Text("Stop listening first, then update here.", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            } else {
-                Button(onClick = {
-                    if (context.packageManager.canRequestPackageInstalls()) vm.installUpdate(context) else askForPermission = true
-                }) { Text("Update") }
-            }
-        }
-    }
-    if (askForPermission) {
-        AlertDialog(
-            onDismissRequest = { askForPermission = false },
-            title = { Text("Allow VibeCheck to install updates") },
-            text = {
-                Text(
-                    "Android needs your OK once before VibeCheck can install its own updates. " +
-                        "Turn on \"Allow from this source\" on the next screen, then come back and tap Update again."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    askForPermission = false
-                    context.startActivity(
-                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                    )
-                }) { Text("Open settings") }
-            },
-            dismissButton = { TextButton(onClick = { askForPermission = false }) { Text("Not now") } },
-        )
     }
 }
 
