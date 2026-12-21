@@ -12,7 +12,13 @@ val releaseKeystore = System.getenv("VIBECHECK_KEYSTORE")?.let { file(it) }?.tak
 
 android {
     namespace = "app.vibecheck"
-    compileSdk = 37
+    // 37.1: the Android version the app is compiled against (not the one it asks phones to treat
+    // it as, which is targetSdk below). The current Compose libraries need at least this.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "app.vibecheck"
@@ -21,7 +27,7 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.25"
+        versionName = "0.2.26"
     }
 
     signingConfigs {
@@ -71,19 +77,19 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     // The media session behind VibeCheck's card in the notification shade's media controls
-    implementation("androidx.media:media:1.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.media:media:1.8.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.browser:browser:1.10.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // History is saved in a small database on the phone, using Room.
     implementation("androidx.room3:room3-runtime:3.0.3")
     ksp("androidx.room3:room3-compiler:3.0.3")
@@ -93,7 +99,7 @@ dependencies {
     // The automatic tests, which run sessions against a pretend Spotify (app/src/test).
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.5.0")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // Android's own JSON reader is only a shell on a computer, so the tests bring a working one.
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
 }
