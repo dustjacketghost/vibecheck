@@ -12,7 +12,13 @@ val releaseKeystore = System.getenv("VIBECHECK_KEYSTORE")?.let { file(it) }?.tak
 
 android {
     namespace = "app.vibecheck"
-    compileSdk = 37
+    // 37.1: the Android version the app is compiled against (not the one it asks phones to treat
+    // it as, which is targetSdk below). The current Compose libraries need at least this.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "app.vibecheck"
