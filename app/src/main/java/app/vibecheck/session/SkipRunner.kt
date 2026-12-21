@@ -9,6 +9,7 @@ import app.vibecheck.data.SongHistory
 import app.vibecheck.data.ListenStats
 import app.vibecheck.data.Outcome
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
@@ -84,6 +85,10 @@ class SkipRunner(
     private var pausedSince = 0L
     private var lastPoll = 0L
     private var skipRequestedAt = 0L
+    /** True while the song playing now still has its nudge to come. */
+    private var nudgeDue = false
+    private val prefs = Prefs(context)
+    private val haptics = Haptics(context)
     private var lostSince = 0L
     private var failures = 0
     /** True once VibeCheck has taken back over from Spotify during the current song. */
@@ -137,7 +142,7 @@ class SkipRunner(
             playFrom(0)
 
             while (true) {
-                val command = withTimeoutOrNull(1_000) { commands.receive() }
+                val command = withTimeoutOrNull(untilNextTick()) { commands.receive() }
                 if (command != null) handle(command)?.let { return it }
                 tick()?.let { return it }
             }
@@ -520,7 +525,27 @@ class SkipRunner(
 
     // ---------- The once-a-second loop ----------
 
+    /** A second, or less if the nudge is due sooner, so it lands right on time. */
+    private fun untilNextTick(): Long =
+        if (nudgeDue && isCountingDown()) (deadline - NUDGE_MS - now()).coerceIn(1, 1_000) else 1_000
+
+    /**
+     * Buzzes once when the countdown drops to [NUDGE_MS]. Adding time makes it due again. A song that
+     * starts with no more than that gets no nudge, because it would only mark the start of the song.
+     */
+    private fun nudgeIfDue() {
+        if (!isCountingDown()) return
+        val left = deadline - now()
+        if (left > NUDGE_MS) {
+            nudgeDue = true
+        } else if (nudgeDue) {
+            nudgeDue = false
+            if (left > 0 && prefs.nudgeBeforeSkip) haptics.play(Haptic.NUDGE)
+        }
+    }
+
     private suspend fun tick(): String? {
+        nudgeIfDue()
         val n = now()
         val due = isCountingDown() && n >= deadline
         val interval = if (index < 0 || skipRequestedAt != 0L) FAST_POLL_MS else POLL_MS
@@ -663,6 +688,7 @@ class SkipRunner(
         recoveredThisSong = false
         kept = false
         skipRequestedAt = 0L
+        nudgeDue = false
         // Songs saved before version 0.2.13 don't say whether they're explicit, but what Spotify
         // sends about the song playing now does.
         val track = queue[newIndex].track.let { it.copy(explicit = it.explicit ?: state.track?.explicit) }
@@ -778,6 +804,8 @@ class SkipRunner(
         const val LOST_GRACE_MS = 6_000L
         const val SKIP_TIMEOUT_MS = 8_000L
         const val MIN_AFTER_RESUME_MS = 3_000L
+        /** How long before a skip the nudge comes. */
+        const val NUDGE_MS = 5_000L
         const val MAX_PAUSE_MS = 30 * 60_000L
         const val MAX_FAILURES = 5
         const val DEVICE_ATTEMPTS = 10
