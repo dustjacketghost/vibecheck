@@ -101,3 +101,4 @@ The APK ends up in `app/build/outputs/apk/debug/`.
 ## Credits
 
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten, used under the SIL Open Font License 1.1. Its license ships in the app at `app/src/main/assets/licenses/SpaceGrotesk-OFL.txt`.
+- Icons from [Lucide](https://lucide.dev) by Lucide Icons and Contributors, and [Lucide Extended](https://github.com/applifted/lucide-extended) by Applifted, used under the ISC License (some Lucide icons come from Feather, MIT License). Their licenses ship in the app at `app/src/main/assets/licenses/`.

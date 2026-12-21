@@ -50,6 +50,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var startPercent by mutableIntStateOf(prefs.startPercent)
         private set
     var extraSeconds by mutableIntStateOf(prefs.extraSeconds)
+    var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
+        private set
         private set
     var accent by mutableStateOf(Accent.fromName(prefs.accent))
         private set
@@ -261,6 +263,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listenSeconds = seconds
         prefs.listenSeconds = seconds
         Session.send(Command.ChangeListen(seconds))
+    }
+
+    fun updateShowButtonLabels(show: Boolean) {
+        showButtonLabels = show
+        prefs.showButtonLabels = show
     }
 
     fun updateExtraSeconds(seconds: Int) {

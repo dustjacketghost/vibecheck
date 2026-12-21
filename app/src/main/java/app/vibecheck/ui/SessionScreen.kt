@@ -26,16 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -98,9 +90,13 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { AppTitle() }
             IconButton(onClick = { showQuickSettings = true }) {
-                Icon(Icons.Filled.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
+                Icon(Lucide.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
             }
-            TextButton(onClick = { SessionService.stop(context) }) { Text("Stop", color = colors.onSurfaceVariant) }
+            TextButton(onClick = { SessionService.stop(context) }) {
+                Icon(Lucide.Stop, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Stop", color = colors.onSurfaceVariant)
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -144,20 +140,22 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-            RoundAction(Icons.Filled.Close, "Skip", 76.dp, enabled = track != null) { Session.send(Command.SkipNow) }
-            RoundAction(UndoIcon, "Undo", 56.dp, enabled = ui.undoLabel != null) { Session.send(Command.Undo) }
+            RoundAction(Lucide.Skip, "Skip", 76.dp, enabled = track != null, showLabel = vm.showButtonLabels) { Session.send(Command.SkipNow) }
+            RoundAction(Lucide.Undo, "Undo", 56.dp, enabled = ui.undoLabel != null, showLabel = vm.showButtonLabels) { Session.send(Command.Undo) }
             RoundAction(
-                if (ui.paused) Icons.Filled.PlayArrow else PauseIcon,
+                if (ui.paused) Lucide.Play else Lucide.Pause,
                 if (ui.paused) "Play" else "Pause",
                 56.dp,
                 enabled = track != null,
+                showLabel = vm.showButtonLabels,
             ) { Session.send(Command.TogglePause) }
             RoundAction(
-                Icons.Filled.Check,
+                Lucide.Keep,
                 if (ui.kept) "Kept" else "Keep",
                 76.dp,
                 enabled = track != null && !ui.kept,
                 filled = true,
+                showLabel = vm.showButtonLabels,
             ) { Session.send(Command.Keep) }
         }
         Text(
@@ -310,7 +308,7 @@ private fun SwipeCard(
                         modifier = Modifier.padding(end = 6.dp).size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Add, contentDescription = "Add $extraSeconds seconds", modifier = Modifier.size(24.dp))
+                            Icon(Lucide.AddTime, contentDescription = "Add $extraSeconds seconds", modifier = Modifier.size(24.dp))
                         }
                     }
                 }
@@ -359,7 +357,7 @@ private fun RingTimer(ui: SessionUi, modifier: Modifier = Modifier) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when {
-                ui.kept -> Icon(Icons.Filled.Check, contentDescription = "Kept", tint = colors.secondary, modifier = Modifier.size(32.dp))
+                ui.kept -> Icon(Lucide.Check, contentDescription = "Kept", tint = colors.secondary, modifier = Modifier.size(32.dp))
                 ui.secondsLeft != null -> {
                     Text("${ui.secondsLeft}", fontSize = 28.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
                     Text(if (ui.paused) "paused" else "sec", fontSize = 11.sp, color = colors.onSurfaceVariant, lineHeight = 12.sp)
@@ -377,6 +375,7 @@ private fun RoundAction(
     size: Dp,
     enabled: Boolean,
     filled: Boolean = false,
+    showLabel: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
 ) {
@@ -399,25 +398,14 @@ private fun RoundAction(
                 Icon(icon, contentDescription = label, modifier = Modifier.size(if (big) 32.dp else 24.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (filled) colors.primary else colors.onSurfaceVariant,
-            fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        if (showLabel) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (filled) colors.primary else colors.onSurfaceVariant,
+                fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
     }
 }
-
-/** Two bars, the usual pause symbol. Drawn here because the built-in icon set doesn't have one. */
-private val PauseIcon: ImageVector = ImageVector.Builder("Pause", 24.dp, 24.dp, 24f, 24f)
-    .addPath(addPathNodes("M6 19h4V5H6v14zm8-14v14h4V5h-4z"), fill = SolidColor(Color.Black))
-    .build()
-
-/** A curved arrow pointing back, the usual undo symbol. */
-private val UndoIcon: ImageVector = ImageVector.Builder("Undo", 24.dp, 24.dp, 24f, 24f)
-    .addPath(
-        addPathNodes("M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"),
-        fill = SolidColor(Color.Black),
-    )
-    .build()

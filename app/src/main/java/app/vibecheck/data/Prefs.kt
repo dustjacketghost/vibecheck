@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("extra_seconds", 10)
         set(value) = sp.edit { putInt("extra_seconds", value) }
 
+    /** Whether the words under the Skip, Undo, Pause and Keep buttons show. */
+    var showButtonLabels: Boolean
+        get() = sp.getBoolean("show_button_labels", true)
+        set(value) = sp.edit { putBoolean("show_button_labels", value) }
+
     /** 0 = start each song from the beginning, otherwise jump this far in (percent). */
     var startPercent: Int
         get() = sp.getInt(KEY_START, 0)
