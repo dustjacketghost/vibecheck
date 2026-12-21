@@ -89,6 +89,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vibecheck.HistoryNotice
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.DebugLog
 import app.vibecheck.session.Command
@@ -107,6 +108,8 @@ private val CLIENT_ID_PATTERN = Regex("^[0-9a-fA-F]{32}$")
 fun VibeCheckApp(vm: MainViewModel) {
     val session by Session.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    // Kept here so History stays open if the session ends while it's showing.
+    var showHistory by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(vm.message) {
         vm.message?.let {
@@ -117,7 +120,8 @@ fun VibeCheckApp(vm: MainViewModel) {
     LaunchedEffect(session.finishedMessage) {
         session.finishedMessage?.let {
             Session.update { s -> s.copy(finishedMessage = null) }
-            snackbar.showSnackbar(it)
+            // History covers the bottom of the screen, so it shows the message itself when it's open.
+            if (showHistory) vm.historyNotice = HistoryNotice(it) else snackbar.showSnackbar(it)
         }
     }
 
@@ -126,11 +130,12 @@ fun VibeCheckApp(vm: MainViewModel) {
             when {
                 vm.clientId == null -> SetupScreen(vm)
                 !vm.loggedIn -> LoginScreen(vm)
-                session.running -> SessionScreen(session, vm)
-                else -> HomeScreen(vm)
+                session.running -> SessionScreen(session, vm, onShowHistory = { showHistory = true })
+                else -> HomeScreen(vm, onShowHistory = { showHistory = true })
             }
         }
     }
+    if (showHistory) HistorySheet(vm, session, onDismiss = { showHistory = false })
 }
 
 // ---------- First run: connect a Spotify developer app ----------
@@ -223,13 +228,11 @@ private fun LoginScreen(vm: MainViewModel) {
 // ---------- Pick a playlist ----------
 
 @Composable
-private fun HomeScreen(vm: MainViewModel) {
+private fun HomeScreen(vm: MainViewModel, onShowHistory: () -> Unit) {
     val context = LocalContext.current
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showStats by rememberSaveable { mutableStateOf(false) }
-    if (showHistory) HistorySheet(vm, onDismiss = { showHistory = false })
 
     // Ask for notification permission (Android 13+) so the Keep / Pause / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -269,7 +272,7 @@ private fun HomeScreen(vm: MainViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkForUpdate() }
 
     if (showSettings) {
-        SettingsScreen(vm, onBack = { showSettings = false }, onShowHistory = { showHistory = true })
+        SettingsScreen(vm, onBack = { showSettings = false }, onShowHistory = onShowHistory)
         return
     }
     if (showStats) {
@@ -287,7 +290,7 @@ private fun HomeScreen(vm: MainViewModel) {
     ) {
         Column {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
+                IconButton(onClick = onShowHistory) { Icon(Lucide.History, contentDescription = "History") }
             }
             vm.update?.let { info -> UpdateCard(info, vm) }
         }
@@ -577,15 +580,15 @@ internal fun AddToDialog(ui: SessionUi, vm: MainViewModel, onDismiss: () -> Unit
  * otherwise the full logo with "Discover your sound", [height] tall.
  */
 @Composable
-internal fun AppTitle(height: Dp = 64.dp, compact: Boolean = false) {
+internal fun AppTitle(height: Dp = 64.dp, compact: Boolean = false, showName: Boolean = true) {
     if (compact) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Image(
                 painterResource(R.drawable.brand_monogram),
-                contentDescription = null,
+                contentDescription = if (showName) null else "VibeCheck",
                 modifier = Modifier.height(32.dp),
             )
-            Text(
+            if (showName) Text(
                 "VibeCheck",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,

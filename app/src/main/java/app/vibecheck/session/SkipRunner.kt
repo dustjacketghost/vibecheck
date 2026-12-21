@@ -13,6 +13,7 @@ import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
+import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.SpotifyClient
 import app.vibecheck.spotify.Track
@@ -74,7 +75,7 @@ class SkipRunner(
     private class Decision(
         val index: Int,
         val entry: PlaylistEntry,
-        val kept: Boolean,
+        var kept: Boolean,
         /** Also the id of the History list item for this decision, so Undo can take it back out. */
         val time: Long,
         val explicit: Boolean?,
@@ -83,10 +84,9 @@ class SkipRunner(
     ) {
         /** Set by Undo, so clean-up that hasn't happened yet doesn't. */
         var undone = false
-        var addedToKeepers = false
+        /** The id of the playlist (or Liked Songs) this keep added the song to. Null if it added nothing. */
+        var addedTo: String? = null
         var removedFromPlaylist = false
-        /** Where the song sat in the playlist when it was taken out. */
-        var position: Int? = null
     }
     private var lastDecision: Decision? = null
     private val decided = mutableSetOf<Int>()
@@ -116,6 +116,7 @@ class SkipRunner(
 
     /** Stats for the song playing now. Saved when the next song starts or the session ends. */
     private var listen: ListenTracker? = null
+    /** When this session started. History items from it have a later time. */
     private val sessionId = System.currentTimeMillis()
 
     /** True once VibeCheck has asked Spotify to play, so Stop knows to pause the music. */
@@ -123,9 +124,8 @@ class SkipRunner(
     var startedPlayback = false
         private set
 
-    fun send(command: Command) {
-        commands.trySend(command)
-    }
+    /** False if the session has already ended. */
+    fun send(command: Command): Boolean = commands.trySend(command).isSuccess
 
     /** Runs until the session ends and returns a message saying why. */
     suspend fun run(): String {
@@ -178,6 +178,12 @@ class SkipRunner(
             DebugLog.e("Session failed", e)
             return e.message ?: "Something went wrong."
         } finally {
+            // Nobody handles commands after this, so let History know about any it's waiting on.
+            commands.close()
+            while (true) {
+                val left = commands.tryReceive().getOrNull() ?: break
+                if (left is Command.PutBack) left.done.complete(false)
+            }
             withContext(NonCancellable) { saveListen() }
         }
     }
@@ -389,6 +395,15 @@ class SkipRunner(
             guarded { changeStart(command.percent) }
             return null
         }
+        if (command is Command.PutBack) {
+            // Waits its turn, so a removal that's still going on is finished first.
+            TidyQueue.add { putBack(command) }
+            return null
+        }
+        if (command is Command.HistoryKept) {
+            historyKept(command)
+            return null
+        }
         val entry = current ?: return null
         var finished: String? = null
         guarded {
@@ -409,7 +424,8 @@ class SkipRunner(
                     keep()
                 }
                 Command.SkipNow -> finished = skip()
-                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime, Command.TogglePause -> Unit
+                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
+                Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
             }
             Unit
         }
@@ -533,7 +549,7 @@ class SkipRunner(
         Session.update {
             it.copy(
                 lastAction = null,
-                undoLabel = "Undo ${if (kept) "keep" else "skip"}: ${entry.track.name}",
+                undoLabel = undoLabel(kept, entry),
             )
         }
         TidyQueue.add { tidy(d) }
@@ -552,20 +568,20 @@ class SkipRunner(
                     // A song that was already liked stays liked if this keep is undone.
                     if (!client.isInLibrary(uri)) {
                         client.saveToLibrary(uri)
-                        d.addedToKeepers = true
+                        d.addedTo = keepers.id
                     }
                 } else {
                     client.addToPlaylist(keepers.id, uri)
-                    d.addedToKeepers = true
+                    d.addedTo = keepers.id
                 }
             }
             if (d.undone) return
             // A kept song only leaves the playlist once it's safely in the keepers playlist.
             val snapshot = client.removeFromPlaylist(playlist.id, uri)
             d.removedFromPlaylist = true
-            d.position = d.entry.position - removedPositions.count { it < d.entry.position }
+            val position = d.entry.position - removedPositions.count { it < d.entry.position }
             removedPositions += d.entry.position
-            saveToHistory(d)
+            withContext(Dispatchers.IO) { SongHistory.setRemoved(d.time, position) }
             updateSavedSongs(snapshot)
         } catch (e: CancellationException) {
             throw e
@@ -575,13 +591,14 @@ class SkipRunner(
             if (d.undone) return
             val problem = when {
                 d.removedFromPlaylist -> return
-                d.addedToKeepers -> "Added ${d.entry.track.name} to ${keepers.name}, but couldn't remove it from ${playlist.name}: ${e.message}"
+                d.addedTo != null -> "Added ${d.entry.track.name} to ${keepers.name}, but couldn't remove it from ${playlist.name}: ${e.message}"
                 else -> "Couldn't update your playlists for ${d.entry.track.name}: ${e.message}"
             }
             Session.update { it.copy(lastAction = problem) }
         }
     }
 
+    /** The song isn't marked as taken out until it has been. See [tidy]. */
     private suspend fun saveToHistory(d: Decision) {
         val track = d.entry.track
         val item = HistoryItem(
@@ -595,11 +612,59 @@ class SkipRunner(
             kept = d.kept,
             keepersName = if (d.kept) keepers?.name else null,
             keepersId = if (d.kept) keepers?.id else null,
-            removed = d.removedFromPlaylist,
-            position = d.position,
+            removed = false,
+            position = null,
             explicit = d.explicit,
         )
         withContext(Dispatchers.IO) { SongHistory.add(item) }
+    }
+
+    private fun undoLabel(kept: Boolean, entry: PlaylistEntry) = "Undo ${if (kept) "keep" else "skip"}: ${entry.track.name}"
+
+    /** Puts a song this session took out back where it was, when it's asked for in History. Runs in [TidyQueue]. */
+    private suspend fun putBack(command: Command.PutBack) {
+        val item = command.item
+        try {
+            val entry = if (item.sourceId == playlist.id) {
+                allEntries.firstOrNull { it.track.uri == item.trackUri && it.position in removedPositions }
+            } else {
+                null
+            }
+            if (entry == null) {
+                if (item.sourceId == playlist.id) {
+                    // The song was taken out in an earlier session, so the saved copy can't be kept in step.
+                    savedSnapshot = null
+                    cache.delete(playlist.id)
+                }
+                command.done.complete(false)
+                return
+            }
+            val position = entry.position - removedPositions.count { it < entry.position }
+            val snapshot = client.addToPlaylist(playlist.id, entry.track.uri, position)
+            removedPositions -= entry.position
+            updateSavedSongs(snapshot)
+            command.done.complete(true)
+        } catch (e: Exception) {
+            // History shows what went wrong. The session carries on.
+            val problem = if (e is CancellationException) {
+                IllegalStateException("The session ended before the song was put back. Check ${playlist.name}, then try again.")
+            } else {
+                e
+            }
+            command.done.completeExceptionally(problem)
+            if (e is CancellationException || e is NotLoggedInException) throw e
+        }
+    }
+
+    /** Keeps the kept count and Undo right after a song from this session is kept or unkept in History. */
+    private fun historyKept(command: Command.HistoryKept) {
+        if (command.time < sessionId) return
+        val change = if (command.kept) 1 else -1
+        Session.update { it.copy(keptCount = (it.keptCount + change).coerceAtLeast(0)) }
+        val d = lastDecision?.takeIf { it.time == command.time } ?: return
+        d.kept = command.kept
+        d.addedTo = command.addedTo
+        Session.update { it.copy(undoLabel = undoLabel(d.kept, d.entry)) }
     }
 
     /** Takes back the last keep or skip: plays the song again and puts it back where it was. */
@@ -620,7 +685,7 @@ class SkipRunner(
             l.savedId?.let { id -> withContext(Dispatchers.IO) { ListenStats.markUndone(id) } }
         }
         // Waits its turn behind the clean-up it takes back.
-        TidyQueue.add { putBack(d) }
+        TidyQueue.add { reverse(d) }
         status("Playing ${d.entry.track.name} again")
         playFrom(d.index)
     }
@@ -629,20 +694,20 @@ class SkipRunner(
      * Reverses whatever [tidy] did for [d]. Runs in [TidyQueue]. The song leaves History last, so if
      * Spotify refuses to take it back, it can still be put back from there.
      */
-    private suspend fun putBack(d: Decision) {
+    private suspend fun reverse(d: Decision) {
         val uri = d.entry.track.uri
         try {
-            if (d.removedFromPlaylist) {
+            // It may already be back in the playlist, through Put back in History.
+            if (d.removedFromPlaylist && d.entry.position in removedPositions) {
                 val position = d.entry.position - removedPositions.count { it < d.entry.position }
                 val snapshot = client.addToPlaylist(playlist.id, uri, position)
                 d.removedFromPlaylist = false
-                d.position = null
                 removedPositions -= d.entry.position
                 updateSavedSongs(snapshot)
             }
-            if (d.addedToKeepers && keepers != null) {
-                if (keepers.isLikedSongs) client.removeFromLibrary(uri) else client.removeFromPlaylist(keepers.id, uri)
-                d.addedToKeepers = false
+            d.addedTo?.let { id ->
+                if (id == Playlist.LIKED_SONGS_ID) client.removeFromLibrary(uri) else client.removeFromPlaylist(id, uri)
+                d.addedTo = null
             }
             withContext(Dispatchers.IO) { SongHistory.remove(d.time) }
         } catch (e: CancellationException) {
@@ -650,11 +715,11 @@ class SkipRunner(
         } catch (e: Exception) {
             DebugLog.e("Undo of song ${d.index + 1} failed", e)
             val problem = when {
-                d.removedFromPlaylist ->
+                d.removedFromPlaylist && d.entry.position in removedPositions ->
                     "Couldn't put ${d.entry.track.name} back in ${playlist.name}. You can put it back from History."
-                d.addedToKeepers -> {
+                d.addedTo != null -> {
                     // Back in the playlist, so History mustn't offer to add it a second time.
-                    saveToHistory(d)
+                    withContext(Dispatchers.IO) { SongHistory.setRemoved(d.time, null) }
                     "Couldn't take ${d.entry.track.name} out of ${keepers?.name}: ${e.message}"
                 }
                 else -> return

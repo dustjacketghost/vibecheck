@@ -1,8 +1,10 @@
 package app.vibecheck.session
 
+import app.vibecheck.data.HistoryItem
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.Track
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -93,7 +95,7 @@ sealed interface Command {
     val needsSong: Boolean
         get() = when (this) {
             Keep, Like, SkipNow, TogglePause, is AddTo, is AddTime -> true
-            Undo, Stop, is ChangeListen, is ChangeStart -> false
+            Undo, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
         }
 
     data object Keep : Command
@@ -110,6 +112,16 @@ sealed interface Command {
     data class ChangeStart(val percent: Int) : Command
     /** More time for the song playing now, in seconds. */
     data class AddTime(val seconds: Int) : Command
+    /**
+     * Put back, tapped in History while listening. The session does it itself, so its own list of
+     * what's been taken out stays right. Answers false if the song isn't one this session took out.
+     */
+    class PutBack(val item: HistoryItem, val done: CompletableDeferred<Boolean>) : Command
+    /**
+     * A song from this session was kept or unkept in History. [addedTo] is the id of the playlist
+     * (or Liked Songs) it was added to, if any, so Undo can take it out again.
+     */
+    data class HistoryKept(val time: Long, val kept: Boolean, val addedTo: String?) : Command
 }
 
 /** Shared between the screen, the notification buttons and the background service. */
@@ -131,5 +143,12 @@ object Session {
         // Otherwise a double tap on Skip would also skip a song that was never heard.
         if (ui.value.starting && command.needsSong) return
         runner?.send(command)
+    }
+
+    /** Has the session put a song back that it took out. False if there's no session, or it wasn't this one. */
+    suspend fun putBack(item: HistoryItem): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        if (runner?.send(Command.PutBack(item, done)) != true) return false
+        return done.await()
     }
 }

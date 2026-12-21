@@ -92,7 +92,7 @@ private const val FLY_OFF_MS = 240
 
 /** The listening screen: a swipeable song card with a ring timer, plus round action buttons. */
 @Composable
-internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
+internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onShowHistory: () -> Unit) {
     val context = LocalContext.current
     var showQuickSettings by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
@@ -101,7 +101,14 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { AppTitle(compact = true) }
+            BoxWithConstraints(Modifier.weight(1f)) {
+                // On narrow phones, or with large text, the logo stands alone so the name isn't cut off.
+                val nameFits = maxWidth >= 51.dp + 112.dp * LocalDensity.current.fontScale
+                AppTitle(compact = true, showName = nameFits)
+            }
+            IconButton(onClick = onShowHistory) {
+                Icon(Lucide.History, contentDescription = "History", tint = colors.onSurfaceVariant)
+            }
             IconButton(onClick = { showQuickSettings = true }) {
                 Icon(Lucide.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
             }
