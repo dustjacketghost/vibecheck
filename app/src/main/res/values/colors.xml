@@ -4,8 +4,10 @@
     <color name="brand_green">#FF1EC460</color>
     <color name="brand_mid">#FF4B829C</color>
     <color name="brand_purple">#FF8A2EE5</color>
-    <color name="widget_card">#FF1C232D</color>
-    <color name="widget_button">#FF2B3440</color>
+    <!-- The widget has no card, so its buttons are see-through dark circles over the wallpaper. -->
+    <color name="widget_button">#8C1C232D</color>
+    <color name="widget_track">#2EFFFFFF</color>
+    <color name="widget_text_shadow">#D9000000</color>
     <color name="widget_text">#FFFFFFFF</color>
-    <color name="widget_text_dim">#FFAEB5BB</color>
+    <color name="widget_text_dim">#FFD5DADF</color>
 </resources>
