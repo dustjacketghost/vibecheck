@@ -141,6 +141,8 @@ class VibeCheckWidget : AppWidgetProvider() {
         private fun openApp(context: Context, action: String?): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)
                 .setAction(action ?: Intent.ACTION_MAIN)
+                // Proves to VibeCheck that the Listen request comes from its own widget.
+                .apply { if (action == MainActivity.ACTION_LISTEN) putExtra(MainActivity.EXTRA_WIDGET_KEY, Prefs(context).widgetKey) }
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             return PendingIntent.getActivity(
                 context, if (action == null) 10 else 11, intent,

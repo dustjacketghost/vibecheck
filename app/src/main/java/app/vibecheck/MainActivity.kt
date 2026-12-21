@@ -7,11 +7,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.Prefs
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.ListenStats
 import app.vibecheck.session.Session
 import app.vibecheck.ui.VibeCheckApp
 import app.vibecheck.ui.VibeTheme
+import app.vibecheck.widget.VibeCheckWidget
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -27,6 +29,8 @@ class MainActivity : ComponentActivity() {
             handleLoginRedirect(intent)
             handleListen(intent)
         }
+        // A widget placed before version 0.2.23 gets its Listen button's code this way.
+        VibeCheckWidget.refreshIdle(this)
         setContent {
             VibeTheme(vm.accent) {
                 VibeCheckApp(vm)
@@ -44,11 +48,20 @@ class MainActivity : ComponentActivity() {
     private fun handleListen(intent: Intent?) {
         if (intent?.action != ACTION_LISTEN) return
         intent.action = Intent.ACTION_MAIN
+        // Any app on the phone can open VibeCheck and ask for this, so only the widget's own
+        // button, which carries a code no other app can see, may start a session.
+        val fromWidget = intent.getStringExtra(EXTRA_WIDGET_KEY) == Prefs(this).widgetKey
+        intent.removeExtra(EXTRA_WIDGET_KEY)
+        if (!fromWidget) {
+            DebugLog.e("Ignored a Listen request that didn't come from VibeCheck's widget")
+            return
+        }
         if (vm.loggedIn && !Session.ui.value.running) vm.listenRequested = true
     }
 
     companion object {
         const val ACTION_LISTEN = "app.vibecheck.LISTEN"
+        const val EXTRA_WIDGET_KEY = "app.vibecheck.WIDGET_KEY"
     }
 
     private fun handleLoginRedirect(intent: Intent?) {

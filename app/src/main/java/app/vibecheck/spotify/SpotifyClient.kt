@@ -500,6 +500,12 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         val url = (if (path.startsWith("https://")) path else API + path).toHttpUrl().newBuilder()
             .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }
             .build()
+        // Spotify's replies name the address of the next page. The login token goes with every
+        // request, so it's only ever sent to Spotify's own address, whatever a reply says.
+        if (!url.isHttps || url.host != API_HOST) {
+            DebugLog.e("Refused to send a request to ${url.host}")
+            throw SpotifyException(0, "BAD_ADDRESS", "Spotify sent back an address VibeCheck doesn't know, so it wasn't opened.")
+        }
         var forceRefresh = false
         var attempt = 0
         while (true) {
@@ -565,7 +571,8 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     }
 
     companion object {
-        private const val API = "https://api.spotify.com/v1"
+        private const val API_HOST = "api.spotify.com"
+        private const val API = "https://$API_HOST/v1"
         /** How long song lookups wait when Spotify says stop without saying for how long. */
         private const val DEFAULT_LOOKUP_PAUSE_S = 3_600L
         private const val MAX_LOOKUP_PAUSE_S = 48 * 3_600L
