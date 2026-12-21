@@ -63,6 +63,12 @@ data class SessionUi(
     val listenSeconds: Int = 20,
     val status: String = "",
     val track: Track? = null,
+    /** The song after [track], shown on the card waiting behind it. */
+    val nextTrack: Track? = null,
+    /** True while [track] is already on the card but Spotify hasn't started playing it yet. */
+    val starting: Boolean = false,
+    /** True if the song before [track] was kept, so its card leaves to the right. */
+    val lastWasKept: Boolean = false,
     val secondsLeft: Int? = null,
     val paused: Boolean = false,
     val kept: Boolean = false,
@@ -83,6 +89,13 @@ data class SessionUi(
 )
 
 sealed interface Command {
+    /** True for commands about the song playing now. */
+    val needsSong: Boolean
+        get() = when (this) {
+            Keep, Like, SkipNow, TogglePause, is AddTo, is AddTime -> true
+            Undo, Stop, is ChangeListen, is ChangeStart -> false
+        }
+
     data object Keep : Command
     data object Like : Command
     data object SkipNow : Command
@@ -114,6 +127,9 @@ object Session {
     fun update(change: (SessionUi) -> SessionUi) = state.update(change)
 
     fun send(command: Command) {
+        // Until the song on the card starts playing, only Undo, Stop and settings do anything.
+        // Otherwise a double tap on Skip would also skip a song that was never heard.
+        if (ui.value.starting && command.needsSong) return
         runner?.send(command)
     }
 }

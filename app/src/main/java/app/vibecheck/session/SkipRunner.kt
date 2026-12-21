@@ -18,11 +18,13 @@ import app.vibecheck.spotify.SpotifyClient
 import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 
 /**
  * Runs one listening session. It loads the playlist, sorts it, and hands Spotify the songs
@@ -31,6 +33,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * With clean-up on, skipped songs are removed from the playlist and kept songs are moved to
  * the keepers playlist. A kept song is only removed once it's safely in the keepers playlist.
+ * That happens in the background (see [TidyQueue]), so the next song doesn't wait for it.
+ *
+ * The next song goes on the card as soon as the last one is done, before Spotify has started it.
  *
  * It checks Spotify every few seconds instead of every second, to stay well inside Spotify's
  * request limits, and keeps the countdown itself on the phone.
@@ -65,17 +70,24 @@ class SkipRunner(
     /** How many items the playlist held as loaded, counting songs Spotify can't play. */
     private var loadedTotal = 0
 
+    /** A keep or skip. The clean-up for it runs in the background and fills in the last few fields. */
     private class Decision(
         val index: Int,
         val entry: PlaylistEntry,
         val kept: Boolean,
-        val removedFromPlaylist: Boolean,
-        val addedToKeepers: Boolean,
-        /** The History list item for this decision, so Undo can take it back out. */
-        val historyTime: Long,
+        /** Also the id of the History list item for this decision, so Undo can take it back out. */
+        val time: Long,
+        val explicit: Boolean?,
         /** The song's Stats record, so Undo can mark it. */
         val listen: ListenTracker?,
-    )
+    ) {
+        /** Set by Undo, so clean-up that hasn't happened yet doesn't. */
+        var undone = false
+        var addedToKeepers = false
+        var removedFromPlaylist = false
+        /** Where the song sat in the playlist when it was taken out. */
+        var position: Int? = null
+    }
     private var lastDecision: Decision? = null
     private val decided = mutableSetOf<Int>()
 
@@ -85,6 +97,10 @@ class SkipRunner(
     private var pausedSince = 0L
     private var lastPoll = 0L
     private var skipRequestedAt = 0L
+    /** When Spotify was last asked to change songs. It's checked more often just after. */
+    private var askedAt = 0L
+    /** Songs Spotify may still report for a moment after [playFrom] asked for a different one. */
+    private var leftover: Set<Int> = emptySet()
     /** True while the song playing now still has its nudge to come. */
     private var nudgeDue = false
     private val prefs = Prefs(context)
@@ -113,7 +129,17 @@ class SkipRunner(
 
     /** Runs until the session ends and returns a message saying why. */
     suspend fun run(): String {
+        val message = playThrough()
+        TidyQueue.waitUntilDone(TIDY_ON_STOP_MS)
+        return message
+    }
+
+    private suspend fun playThrough(): String {
         try {
+            if (TidyQueue.busy) {
+                status("Finishing the last clean-up…")
+                TidyQueue.waitUntilDone(TIDY_ON_START_MS)
+            }
             withContext(Dispatchers.IO) { runCatching { ListenStats.prepare() } }
             DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, start at ${config.startAt}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
             val all = loadSongs()
@@ -142,7 +168,7 @@ class SkipRunner(
             playFrom(0)
 
             while (true) {
-                val command = withTimeoutOrNull(untilNextTick()) { commands.receive() }
+                val command = nextCommand(untilNextTick())
                 if (command != null) handle(command)?.let { return it }
                 tick()?.let { return it }
             }
@@ -154,6 +180,16 @@ class SkipRunner(
         } finally {
             withContext(NonCancellable) { saveListen() }
         }
+    }
+
+    /**
+     * The next button press, or null after [waitMs]. Uses select, because wrapping receive in
+     * withTimeoutOrNull can lose a press that comes in just as the time runs out.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun nextCommand(waitMs: Long): Command? = select {
+        commands.onReceive { it }
+        onTimeout(waitMs) { null }
     }
 
     /** Saves the Stats record of the song that just finished its turn. */
@@ -264,25 +300,67 @@ class SkipRunner(
             return
         }
         savedSnapshot = newSnapshot
-        val removed = removedPositions.toList()
-        val remaining = allEntries
-            .filter { it.position !in removedPositions }
-            .map { e -> e.copy(position = e.position - removed.count { it < e.position }) }
+        val removed = removedPositions.toIntArray()
+        val remaining = withContext(Dispatchers.Default) {
+            allEntries.mapNotNull { e ->
+                // For a position that isn't in the list, binarySearch gives -(songs removed before it) - 1.
+                val found = removed.binarySearch(e.position)
+                if (found >= 0) null else e.copy(position = e.position - (-found - 1))
+            }
+        }
         cache.save(playlist.id, newSnapshot, loadedTotal - removed.size, remaining)
     }
 
     /** Hands Spotify the next batch of songs, starting at queue index [from]. */
     private suspend fun playFrom(from: Int) {
+        leftover = setOf(index, if (skipRequestedAt != 0L) index + 1 else index) - from
         batchStart = from
         batchEnd = minOf(queue.size, from + BATCH_SIZE)
         index = -1
         skipRequestedAt = 0L
         lostSince = 0L
         startedPlayback = true
+        showComing(from)
+        askedAt = now()
         client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
         batchStartedAt = now()
+        askedAt = batchStartedAt
         lastPoll = batchStartedAt
         retriedStart = false
+    }
+
+    /** Puts song [i] on the card before Spotify plays it. The first song of a session waits for Spotify. */
+    private fun showComing(i: Int) {
+        if (Session.ui.value.track == null) return
+        show(i, starting = true)
+    }
+
+    /** Puts song [i] on the card and the one after it behind, and gets the next few covers ready. */
+    private fun show(i: Int, starting: Boolean, track: Track = queue[i].track) {
+        val skippedAhead = (config.startAt - 1).coerceAtLeast(0)
+        Session.update {
+            // Already on the card when Spotify catches up, so what's known about the last song stays.
+            val lastWasKept = if (it.starting) it.lastWasKept else it.kept
+            it.copy(
+                track = track,
+                nextTrack = queue.getOrNull(i + 1)?.track,
+                starting = starting,
+                lastWasKept = lastWasKept,
+                kept = false, liked = false, addedTo = emptyList(),
+                position = i + 1 + skippedAhead,
+                total = queue.size + skippedAhead,
+                secondsLeft = null,
+                paused = false,
+            )
+        }
+        Covers.preload(context, (i..i + COVERS_AHEAD).mapNotNull { queue.getOrNull(it)?.track?.imageUrl })
+    }
+
+    /** Spotify is still on the current song, so its card comes back. */
+    private fun showCurrentAgain() {
+        if (index < 0) return
+        show(index, starting = false)
+        Session.update { it.copy(kept = kept) }
     }
 
     // ---------- User actions ----------
@@ -297,6 +375,8 @@ class SkipRunner(
             changeListen(command.seconds * 1000L)
             return null
         }
+        // Spotify is changing songs. Whatever was pressed was meant for the song that's leaving.
+        if (command.needsSong && skipRequestedAt != 0L) return null
         if (command == Command.TogglePause) {
             guarded { togglePause() }
             return null
@@ -316,7 +396,7 @@ class SkipRunner(
                 // Keep moves the song to the keepers playlist and goes straight on to the next one.
                 Command.Keep -> {
                     keep()
-                    if (skipRequestedAt == 0L) finished = skip()
+                    finished = skip()
                 }
                 Command.Like -> {
                     client.saveToLibrary(entry.track.uri)
@@ -328,9 +408,7 @@ class SkipRunner(
                     Session.update { it.copy(addedTo = it.addedTo + command.playlist.name) }
                     keep()
                 }
-                Command.SkipNow -> {
-                    if (skipRequestedAt == 0L) finished = skip()
-                }
+                Command.SkipNow -> finished = skip()
                 Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime, Command.TogglePause -> Unit
             }
             Unit
@@ -420,114 +498,191 @@ class SkipRunner(
             playFrom(next)
         } else {
             skipRequestedAt = now()
-            status("Skipping…")
-            client.next()
+            askedAt = skipRequestedAt
+            status("")
+            showComing(next)
+            try {
+                client.next()
+            } catch (e: Exception) {
+                showCurrentAgain()
+                throw e
+            }
+            askedAt = now()
+            lastPoll = askedAt
         }
         return null
     }
 
-    /** Records a keep or skip and, with clean-up on, tidies the playlists. */
-    private suspend fun decide(entry: PlaylistEntry, kept: Boolean) {
+    /** Records a keep or skip. With clean-up on, the playlists are tidied in the background. */
+    private fun decide(entry: PlaylistEntry, kept: Boolean) {
         if (!decided.add(index)) return
         val timer = !kept && current == entry && isCountingDown() && now() >= deadline
         DebugLog.i("Song ${index + 1}: " + if (kept) "kept" else if (timer) "skipped when the timer ran out" else "skipped by you")
-        var addedToKeepers = false
-        var removed = false
-        var action: String? = null
-        if (keepers != null) {
-            try {
-                if (kept) {
-                    if (keepers.isLikedSongs) {
-                        // A song that was already liked stays liked if this keep is undone.
-                        if (!client.isInLibrary(entry.track.uri)) {
-                            client.saveToLibrary(entry.track.uri)
-                            addedToKeepers = true
-                        }
-                        Session.update { it.copy(liked = true) }
-                    } else {
-                        client.addToPlaylist(keepers.id, entry.track.uri)
-                        addedToKeepers = true
-                    }
-                }
-                // A kept song only leaves the playlist once it's safely in the keepers playlist.
-                val snapshot = client.removeFromPlaylist(playlist.id, entry.track.uri)
-                removed = true
-                removedPositions += entry.position
-                updateSavedSongs(snapshot)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: NotLoggedInException) {
-                throw e
-            } catch (e: Exception) {
-                action = if (addedToKeepers) {
-                    "Added to ${keepers.name}, but couldn't remove it from ${playlist.name}: ${e.message}"
-                } else {
-                    "Couldn't update your playlists: ${e.message}"
-                }
-            }
-        }
         val tracker = listen?.takeIf { current == entry }
         tracker?.decide(if (kept) Outcome.KEPT else if (timer) Outcome.TIMER else Outcome.SKIPPED, now())
-        val historyTime = System.currentTimeMillis()
-        val item = HistoryItem(
-            time = historyTime,
-            trackUri = entry.track.uri,
-            trackName = entry.track.name,
-            artists = entry.track.artists,
-            imageUrl = entry.track.imageUrl,
-            sourceId = playlist.id,
-            sourceName = playlist.name,
+        val d = Decision(
+            index = index,
+            entry = entry,
             kept = kept,
-            keepersName = if (kept) keepers?.name else null,
-            keepersId = if (kept) keepers?.id else null,
-            removed = removed,
-            position = if (removed) entry.position - removedPositions.count { it < entry.position } else null,
+            time = System.currentTimeMillis(),
             explicit = entry.track.explicit
                 ?: Session.ui.value.track?.takeIf { it.uri == entry.track.uri }?.explicit,
+            listen = tracker,
         )
-        withContext(Dispatchers.IO) { SongHistory.add(item) }
-        lastDecision = Decision(index, entry, kept, removed, addedToKeepers, historyTime, tracker)
+        lastDecision = d
         Session.update {
             it.copy(
-                lastAction = action,
+                lastAction = null,
                 undoLabel = "Undo ${if (kept) "keep" else "skip"}: ${entry.track.name}",
             )
         }
+        TidyQueue.add { tidy(d) }
     }
 
-    /** Takes back the last keep or skip: puts the song back where it was and plays it again. */
+    /** Saves [d] to History and, with clean-up on, moves or removes the song. Runs in [TidyQueue]. */
+    private suspend fun tidy(d: Decision) {
+        if (d.undone) return
+        // Saved before anything is removed, so a song never leaves the playlist without a trace.
+        saveToHistory(d)
+        if (keepers == null) return
+        val uri = d.entry.track.uri
+        try {
+            if (d.kept) {
+                if (keepers.isLikedSongs) {
+                    // A song that was already liked stays liked if this keep is undone.
+                    if (!client.isInLibrary(uri)) {
+                        client.saveToLibrary(uri)
+                        d.addedToKeepers = true
+                    }
+                } else {
+                    client.addToPlaylist(keepers.id, uri)
+                    d.addedToKeepers = true
+                }
+            }
+            if (d.undone) return
+            // A kept song only leaves the playlist once it's safely in the keepers playlist.
+            val snapshot = client.removeFromPlaylist(playlist.id, uri)
+            d.removedFromPlaylist = true
+            d.position = d.entry.position - removedPositions.count { it < d.entry.position }
+            removedPositions += d.entry.position
+            saveToHistory(d)
+            updateSavedSongs(snapshot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.e("Clean-up after song ${d.index + 1} failed", e)
+            // An Undo that came in meanwhile has its own message.
+            if (d.undone) return
+            val problem = when {
+                d.removedFromPlaylist -> return
+                d.addedToKeepers -> "Added ${d.entry.track.name} to ${keepers.name}, but couldn't remove it from ${playlist.name}: ${e.message}"
+                else -> "Couldn't update your playlists for ${d.entry.track.name}: ${e.message}"
+            }
+            Session.update { it.copy(lastAction = problem) }
+        }
+    }
+
+    private suspend fun saveToHistory(d: Decision) {
+        val track = d.entry.track
+        val item = HistoryItem(
+            time = d.time,
+            trackUri = track.uri,
+            trackName = track.name,
+            artists = track.artists,
+            imageUrl = track.imageUrl,
+            sourceId = playlist.id,
+            sourceName = playlist.name,
+            kept = d.kept,
+            keepersName = if (d.kept) keepers?.name else null,
+            keepersId = if (d.kept) keepers?.id else null,
+            removed = d.removedFromPlaylist,
+            position = d.position,
+            explicit = d.explicit,
+        )
+        withContext(Dispatchers.IO) { SongHistory.add(item) }
+    }
+
+    /** Takes back the last keep or skip: plays the song again and puts it back where it was. */
     private suspend fun undo() {
         val d = lastDecision ?: return
         lastDecision = null
-        Session.update { it.copy(undoLabel = null, lastAction = null) }
-        withContext(Dispatchers.IO) { SongHistory.remove(d.historyTime) }
+        d.undone = true
+        decided -= d.index
+        Session.update {
+            it.copy(
+                undoLabel = null,
+                lastAction = null,
+                keptCount = if (d.kept) (it.keptCount - 1).coerceAtLeast(0) else it.keptCount,
+            )
+        }
         d.listen?.let { l ->
             l.undone = true
             l.savedId?.let { id -> withContext(Dispatchers.IO) { ListenStats.markUndone(id) } }
         }
-        if (d.removedFromPlaylist) {
-            removedPositions -= d.entry.position
-            val position = d.entry.position - removedPositions.count { it < d.entry.position }
-            updateSavedSongs(client.addToPlaylist(playlist.id, d.entry.track.uri, position))
-        }
-        if (d.addedToKeepers && keepers != null) {
-            if (keepers.isLikedSongs) {
-                client.removeFromLibrary(d.entry.track.uri)
-            } else {
-                client.removeFromPlaylist(keepers.id, d.entry.track.uri)
-            }
-        }
-        if (d.kept) Session.update { it.copy(keptCount = (it.keptCount - 1).coerceAtLeast(0)) }
-        decided -= d.index
+        // Waits its turn behind the clean-up it takes back.
+        TidyQueue.add { putBack(d) }
         status("Playing ${d.entry.track.name} again")
         playFrom(d.index)
     }
 
+    /**
+     * Reverses whatever [tidy] did for [d]. Runs in [TidyQueue]. The song leaves History last, so if
+     * Spotify refuses to take it back, it can still be put back from there.
+     */
+    private suspend fun putBack(d: Decision) {
+        val uri = d.entry.track.uri
+        try {
+            if (d.removedFromPlaylist) {
+                val position = d.entry.position - removedPositions.count { it < d.entry.position }
+                val snapshot = client.addToPlaylist(playlist.id, uri, position)
+                d.removedFromPlaylist = false
+                d.position = null
+                removedPositions -= d.entry.position
+                updateSavedSongs(snapshot)
+            }
+            if (d.addedToKeepers && keepers != null) {
+                if (keepers.isLikedSongs) client.removeFromLibrary(uri) else client.removeFromPlaylist(keepers.id, uri)
+                d.addedToKeepers = false
+            }
+            withContext(Dispatchers.IO) { SongHistory.remove(d.time) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.e("Undo of song ${d.index + 1} failed", e)
+            val problem = when {
+                d.removedFromPlaylist ->
+                    "Couldn't put ${d.entry.track.name} back in ${playlist.name}. You can put it back from History."
+                d.addedToKeepers -> {
+                    // Back in the playlist, so History mustn't offer to add it a second time.
+                    saveToHistory(d)
+                    "Couldn't take ${d.entry.track.name} out of ${keepers?.name}: ${e.message}"
+                }
+                else -> return
+            }
+            Session.update { it.copy(lastAction = problem) }
+        }
+    }
+
     // ---------- The once-a-second loop ----------
 
-    /** A second, or less if the nudge is due sooner, so it lands right on time. */
-    private fun untilNextTick(): Long =
-        if (nudgeDue && isCountingDown()) (deadline - NUDGE_MS - now()).coerceIn(1, 1_000) else 1_000
+    /** A second, or less if the nudge or a check for the next song is due sooner. */
+    private fun untilNextTick(): Long {
+        val n = now()
+        return when {
+            waitingForSong() -> (lastPoll + pollInterval() - n).coerceIn(1, 1_000)
+            nudgeDue && isCountingDown() -> (deadline - NUDGE_MS - n).coerceIn(1, 1_000)
+            else -> 1_000
+        }
+    }
+
+    private fun waitingForSong() = index < 0 || skipRequestedAt != 0L
+
+    /** How often to check on Spotify: quickly right after asking for a song, and rarely while one plays. */
+    private fun pollInterval(): Long = when {
+        !waitingForSong() -> POLL_MS
+        now() - askedAt < QUICK_POLL_FOR_MS -> QUICK_POLL_MS
+        else -> FAST_POLL_MS
+    }
 
     /**
      * Buzzes once when the countdown drops to [NUDGE_MS]. Adding time makes it due again. A song that
@@ -548,8 +703,7 @@ class SkipRunner(
         nudgeIfDue()
         val n = now()
         val due = isCountingDown() && n >= deadline
-        val interval = if (index < 0 || skipRequestedAt != 0L) FAST_POLL_MS else POLL_MS
-        if (due || n - lastPoll >= interval) {
+        if (due || n - lastPoll >= pollInterval()) {
             try {
                 val state = client.playback()
                 lastPoll = now()
@@ -592,6 +746,9 @@ class SkipRunner(
     private suspend fun process(state: PlaybackState?): String? {
         val n = now()
         val playing = state?.track?.let { queueIndexOf(it) }
+
+        // Just after an Undo, Spotify can still report the song it was on. Give it a moment.
+        if (index < 0 && playing != null && playing in leftover && n - askedAt < SETTLE_MS) return null
 
         if (state == null || playing == null) {
             // Still waiting for Spotify to start this batch.
@@ -660,6 +817,7 @@ class SkipRunner(
         if (skipRequestedAt != 0L) {
             if (n - skipRequestedAt > SKIP_TIMEOUT_MS) {
                 skipRequestedAt = 0L // The skip didn't take, so the countdown will try again.
+                showCurrentAgain()
             }
             return null
         }
@@ -692,14 +850,8 @@ class SkipRunner(
         // Songs saved before version 0.2.13 don't say whether they're explicit, but what Spotify
         // sends about the song playing now does.
         val track = queue[newIndex].track.let { it.copy(explicit = it.explicit ?: state.track?.explicit) }
-        Session.update {
-            it.copy(
-                track = track, kept = false, liked = false, addedTo = emptyList(),
-                position = newIndex + 1 + (config.startAt - 1).coerceAtLeast(0),
-                total = queue.size + (config.startAt - 1).coerceAtLeast(0),
-                status = "",
-            )
-        }
+        show(newIndex, starting = false, track = track)
+        status("")
 
         if (startPercent > 0 && track.durationMs > 0) {
             val target = track.durationMs * startPercent / 100
@@ -714,9 +866,6 @@ class SkipRunner(
             pausedRemaining = listenMs
             pausedSince = n
         }
-
-        val liked = attempt { client.isInLibrary(track.uri) } ?: false
-        Session.update { it.copy(liked = liked) }
     }
 
     private fun publishCountdown() {
@@ -726,7 +875,7 @@ class SkipRunner(
             paused != null -> paused
             else -> (deadline - now()).coerceAtLeast(0)
         }
-        Session.update { it.copy(secondsLeft = leftMs?.let { ms -> ((ms + 999) / 1000).toInt() }, paused = paused != null) }
+        Session.update { it.copy(secondsLeft = leftMs?.let { ms -> ((ms + 999) / 1000).toInt() }, paused = paused != null && !it.starting) }
     }
 
     // ---------- Finding the phone ----------
@@ -799,6 +948,16 @@ class SkipRunner(
         const val BATCH_SIZE = 50
         const val POLL_MS = 5_000L
         const val FAST_POLL_MS = 1_500L
+        /** Right after asking for a song, Spotify is checked this often, for this long. */
+        const val QUICK_POLL_MS = 500L
+        const val QUICK_POLL_FOR_MS = 3_000L
+        /** How long Spotify may keep reporting the old song after being asked for another. */
+        const val SETTLE_MS = 4_000L
+        /** How many covers after the current one to load ahead of time. */
+        const val COVERS_AHEAD = 3
+        /** How long a session waits for clean-up before it ends. Less than Stop's own limit in SessionService. */
+        const val TIDY_ON_STOP_MS = 2_000L
+        const val TIDY_ON_START_MS = 10_000L
         const val START_RETRY_MS = 8_000L
         const val START_TIMEOUT_MS = 30_000L
         const val LOST_GRACE_MS = 6_000L

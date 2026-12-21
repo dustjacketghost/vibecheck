@@ -4,6 +4,7 @@ package app.vibecheck.ui
 
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -13,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,12 +41,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,16 +76,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.Command
+import app.vibecheck.session.Covers
 import app.vibecheck.session.Haptic
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
+import app.vibecheck.spotify.Track
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private val Card = RoundedCornerShape(28.dp)
+private const val FLY_OFF_MS = 240
 
 /** The listening screen: a swipeable song card with a ring timer, plus round action buttons. */
 @Composable
@@ -169,7 +176,10 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+            // While the next song is still starting, these stay lit, so they don't flicker at every
+            // skip, but do nothing. A double tap can't skip a song you haven't heard.
             RoundAction(Lucide.Skip, "Skip", 76.dp, enabled = track != null, showLabel = vm.showButtonLabels) {
+                if (ui.starting) return@RoundAction
                 vm.vibrate(Haptic.SKIP)
                 Session.send(Command.SkipNow)
             }
@@ -184,6 +194,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 enabled = track != null,
                 showLabel = vm.showButtonLabels,
             ) {
+                if (ui.starting) return@RoundAction
                 vm.vibrate(Haptic.TICK)
                 Session.send(Command.TogglePause)
             }
@@ -195,6 +206,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
                 filled = true,
                 showLabel = vm.showButtonLabels,
             ) {
+                if (ui.starting) return@RoundAction
                 vm.vibrate(Haptic.KEEP)
                 Session.send(Command.Keep)
             }
@@ -228,6 +240,21 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
     }
 }
 
+/** The card that's on its way out after a keep or skip, drawn as it last looked. */
+private class LeavingCard(val ui: SessionUi, val offset: Animatable<Float, AnimationVector1D>, val toRight: Boolean) {
+    var gone by mutableStateOf(false)
+}
+
+/** What the front card last showed, so it can fly off once the next song takes its place. */
+private class FrontCard {
+    var ui: SessionUi? = null
+    var offset: Animatable<Float, AnimationVector1D>? = null
+}
+
+/**
+ * The song's card, with the next song waiting behind it. After a keep or skip the next song moves
+ * to the front right away, while the old card flies off over it.
+ */
 @Composable
 private fun SwipeCard(
     ui: SessionUi,
@@ -238,12 +265,25 @@ private fun SwipeCard(
 ) {
     val track = ui.track
     val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
-    val currentTrackId by rememberUpdatedState(track?.id)
     val colors = MaterialTheme.colorScheme
 
-    // A new song brings the card back to the middle.
-    LaunchedEffect(track?.id) { offset.snapTo(0f) }
+    // Changes with every song, and also when the same song comes up twice in a row.
+    val turn = ui.position to track?.id
+    val currentTurn by rememberUpdatedState(turn)
+    val front = remember { FrontCard() }
+    val offset = remember(turn) { Animatable(0f) }
+    val leaving = remember(turn) {
+        // Only when moving on. Undo goes back a song, so nothing flies off.
+        front.ui?.takeIf { it.track != null && track != null && ui.position > it.position }?.let {
+            LeavingCard(it, Animatable(Snapshot.withoutReadObservation { front.offset?.value ?: 0f }), toRight = ui.lastWasKept)
+        }
+    }
+    // 0 = where the waiting card sits, 1 = in front.
+    val rise = remember(turn) { Animatable(if (leaving != null) 0f else 1f) }
+    SideEffect {
+        front.ui = ui
+        front.offset = offset
+    }
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // The card is as big as fits: art (square) plus about 64dp of song info below it.
@@ -251,7 +291,14 @@ private fun SwipeCard(
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
         val threshold = widthPx * 0.28f
 
-        // The next song's card, peeking out behind.
+        LaunchedEffect(turn) {
+            val card = leaving ?: return@LaunchedEffect
+            launch { rise.animateTo(1f, tween(FLY_OFF_MS)) }
+            card.offset.animateTo(widthPx * if (card.toRight) 1.6f else -1.6f, tween(FLY_OFF_MS))
+            card.gone = true
+        }
+
+        // The next song's card, waiting behind. Swiping uncovers it.
         Box(
             Modifier
                 .width(cardWidth - 28.dp)
@@ -260,39 +307,43 @@ private fun SwipeCard(
                 .clip(Card)
                 .background(colors.surfaceContainer)
                 .border(1.dp, colors.surfaceVariant, Card)
-        )
+                .clearAndSetSemantics { }
+        ) {
+            ui.nextTrack?.let { SongFace(it, it.name, it.artists) }
+        }
 
         Box(
             Modifier
                 .width(cardWidth)
                 .graphicsLayer {
+                    val small = (cardWidth - 28.dp) / cardWidth
+                    scaleX = small + (1f - small) * rise.value
+                    scaleY = scaleX
+                    translationY = 14.dp.toPx() * (1f - rise.value)
                     translationX = offset.value
                     rotationZ = offset.value / widthPx * 14f
                 }
                 .clip(Card)
                 .background(colors.surfaceContainerHigh)
-                .pointerInput(track?.id) {
-                    if (track == null) return@pointerInput
+                .pointerInput(turn, ui.starting) {
+                    if (track == null || ui.starting) return@pointerInput
                     var farEnough = false
                     detectHorizontalDragGestures(
                         onDragStart = { farEnough = false },
                         onDragEnd = {
                             scope.launch {
-                                when {
-                                    offset.value > threshold -> {
-                                        onKeep()
-                                        offset.animateTo(0f, spring(dampingRatio = 0.6f))
-                                    }
-                                    offset.value < -threshold -> {
-                                        val swipedId = currentTrackId
-                                        onSkip()
-                                        offset.animateTo(-widthPx * 1.6f, tween(220))
-                                        // If Spotify didn't move on (say, the playlist ended), bring the card back.
-                                        delay(5_000)
-                                        if (currentTrackId == swipedId) offset.animateTo(0f, spring())
-                                    }
-                                    else -> offset.animateTo(0f, spring())
+                                val keep = offset.value > threshold
+                                if (!keep && offset.value > -threshold) {
+                                    offset.animateTo(0f, spring())
+                                    return@launch
                                 }
+                                if (keep) onKeep() else onSkip()
+                                // Usually the next song takes over within a moment, and this card
+                                // carries on from here as the one that's leaving.
+                                offset.animateTo(widthPx * if (keep) 1.6f else -1.6f, tween(FLY_OFF_MS))
+                                // If the session didn't move on (say, the playlist ended), bring the card back.
+                                delay(5_000)
+                                if (currentTurn == turn) offset.animateTo(0f, spring())
                             }
                         },
                         onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
@@ -308,51 +359,90 @@ private fun SwipeCard(
                     )
                 }
                 .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction("Keep") { onKeep(); true },
-                        CustomAccessibilityAction("Skip") { onSkip(); true },
-                    )
+                    if (track != null && !ui.starting) {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Keep") { onKeep(); true },
+                            CustomAccessibilityAction("Skip") { onSkip(); true },
+                        )
+                    }
                 }
         ) {
-            Column(Modifier.padding(14.dp)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.primaryContainer)
-                ) {
-                    AsyncImage(
-                        model = track?.imageUrl,
-                        contentDescription = track?.let { "Album art for ${it.name}" },
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    val keepAlpha = if (ui.kept) 1f else (offset.value / threshold).coerceIn(0f, 1f)
-                    val skipAlpha = (-offset.value / threshold).coerceIn(0f, 1f)
-                    Stamp(if (ui.kept) "KEPT" else "KEEP", colors.primary, keepAlpha, -10f, Modifier.align(Alignment.TopStart).padding(16.dp))
-                    Stamp("SKIP", colors.secondary, skipAlpha, 10f, Modifier.align(Alignment.BottomEnd).padding(16.dp))
-                }
-                Text(
-                    track?.name ?: "Getting ready…",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
-                )
-                ArtistLine(
-                    track?.artists ?: ui.status,
-                    explicit = track?.explicit == true,
-                    style = MaterialTheme.typography.bodyLarge,
-                    badgeSize = 17.dp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
+            SongFace(track, track?.name ?: "Getting ready…", track?.artists ?: ui.status) {
+                val keepAlpha = if (ui.kept) 1f else (offset.value / threshold).coerceIn(0f, 1f)
+                val skipAlpha = (-offset.value / threshold).coerceIn(0f, 1f)
+                KeepStamp(ui.kept, keepAlpha)
+                SkipStamp(skipAlpha)
             }
             RingTimer(ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
+
+        if (leaving != null && !leaving.gone) {
+            Box(
+                Modifier
+                    .width(cardWidth)
+                    .graphicsLayer {
+                        translationX = leaving.offset.value
+                        rotationZ = leaving.offset.value / widthPx * 14f
+                    }
+                    .clip(Card)
+                    .background(colors.surfaceContainerHigh)
+                    .clearAndSetSemantics { }
+            ) {
+                val gone = leaving.ui.track
+                SongFace(gone, gone?.name.orEmpty(), gone?.artists.orEmpty()) {
+                    if (leaving.toRight) KeepStamp(kept = true, alpha = 1f) else SkipStamp(1f)
+                }
+                RingTimer(leaving.ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            }
+        }
     }
 }
+
+/** What's on a song card: the cover with [onCover] over it, then the song's name and artists. */
+@Composable
+private fun SongFace(track: Track?, title: String, subtitle: String, onCover: @Composable BoxScope.() -> Unit = {}) {
+    val context = LocalContext.current
+    Column(Modifier.padding(14.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            AsyncImage(
+                model = remember(track?.imageUrl) { Covers.request(context, track?.imageUrl) },
+                contentDescription = track?.let { "Album art for ${it.name}" },
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            onCover()
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
+        )
+        ArtistLine(
+            subtitle,
+            explicit = track?.explicit == true,
+            style = MaterialTheme.typography.bodyLarge,
+            badgeSize = 17.dp,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.KeepStamp(kept: Boolean, alpha: Float) =
+    Stamp(if (kept) "KEPT" else "KEEP", MaterialTheme.colorScheme.primary, alpha, -10f, Modifier.align(Alignment.TopStart).padding(16.dp))
+
+@Composable
+private fun BoxScope.SkipStamp(alpha: Float) =
+    Stamp("SKIP", MaterialTheme.colorScheme.secondary, alpha, 10f, Modifier.align(Alignment.BottomEnd).padding(16.dp))
 
 /** A pill above the media buttons that gives the song playing now [seconds] more. */
 @Composable
