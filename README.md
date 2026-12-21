@@ -89,7 +89,7 @@ app/src/main/java/app/vibecheck/
 └── ui/                      Other screens and the theme
 ```
 
-Built with Kotlin, Jetpack Compose, OkHttp and Coil (for album art).
+Built with Kotlin, Jetpack Compose, OkHttp, Coil (for album art) and Room (for History).
 
 To build on your own computer, you need the Android SDK (Android Studio installs it) and JDK 17:
 

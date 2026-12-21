@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.HistoryStats
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
 import app.vibecheck.session.Command
@@ -195,7 +196,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The last 100 songs kept or skipped, newest first. Refreshed with [loadHistory]. */
+    /** Every song kept or skipped, newest first. Refreshed with [loadHistory]. */
     var history by mutableStateOf<List<HistoryItem>>(emptyList())
         private set
     /** The History item being changed right now (put back, kept, unkept or played), if any. */
@@ -203,6 +204,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** A short note shown at the bottom of History, with an Undo when the change can be taken back. */
     var historyNotice by mutableStateOf<HistoryNotice?>(null)
+
+    /** How History is shown: a HistoryView name (list, cover wall or timeline). Remembered between visits. */
+    var historyView by mutableStateOf(prefs.historyView)
+        private set
+
+    fun updateHistoryView(name: String) {
+        historyView = name
+        prefs.historyView = name
+    }
+
+    /** History's limits from Settings: days and songs to keep, 0 = no limit. */
+    var historyMaxDays by mutableStateOf(prefs.historyMaxDays)
+        private set
+    var historyMaxSongs by mutableStateOf(prefs.historyMaxSongs)
+        private set
+    /** How many songs History holds and how much room they take, for Settings. */
+    var historyStats by mutableStateOf<HistoryStats?>(null)
+        private set
+
+    fun loadHistoryStats() {
+        viewModelScope.launch { historyStats = withContext(Dispatchers.IO) { SongHistory.stats() } }
+    }
+
+    /** How many songs new limits would drop right away, so Settings can ask first. */
+    suspend fun songsPastLimits(days: Int, songs: Int): Int =
+        withContext(Dispatchers.IO) { SongHistory.countPastLimits(days, songs) }
+
+    fun updateHistoryLimits(days: Int, songs: Int) {
+        historyMaxDays = days
+        historyMaxSongs = songs
+        prefs.historyMaxDays = days
+        prefs.historyMaxSongs = songs
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { SongHistory.trim() }
+            history = withContext(Dispatchers.IO) { SongHistory.all() }
+            historyStats = withContext(Dispatchers.IO) { SongHistory.stats() }
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { SongHistory.clear() }
+            history = emptyList()
+            historyStats = withContext(Dispatchers.IO) { SongHistory.stats() }
+            DebugLog.i("Cleared History")
+        }
+    }
 
     fun loadHistory() {
         viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
@@ -362,7 +410,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun logOut() {
         prefs.clearTokens()
         playlistCache.clearAll()
-        SongHistory.clear()
+        viewModelScope.launch(Dispatchers.IO) { SongHistory.clear() }
         history = emptyList()
         loggedIn = false
         playlists = emptyList()

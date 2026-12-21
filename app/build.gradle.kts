@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
 }
 
 // GitHub Actions sets these from repository secrets (see README).
@@ -20,7 +21,7 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.6"
+        versionName = "0.2.7"
     }
 
     signingConfigs {
@@ -77,4 +78,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // History is saved in a small database on the phone, using Room.
+    implementation("androidx.room3:room3-runtime:3.0.3")
+    ksp("androidx.room3:room3-compiler:3.0.3")
+    // Lets Room use the database built into Android.
+    implementation("androidx.sqlite:sqlite-framework:2.7.1")
 }

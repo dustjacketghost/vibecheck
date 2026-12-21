@@ -1,14 +1,27 @@
 package app.vibecheck.data
 
 import android.content.Context
+import androidx.room3.Dao
+import androidx.room3.Database
+import androidx.room3.Entity
+import androidx.room3.PrimaryKey
+import androidx.room3.Query
+import androidx.room3.Room
+import androidx.room3.RoomDatabase
+import androidx.room3.Upsert
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** One keep or skip, as shown in the History list. */
+/** One keep or skip, as shown in History. Each one is a row in the history database. */
+@Entity(tableName = "history")
 data class HistoryItem(
     /** When it happened, in milliseconds since 1970. Also used as the item's id. */
-    val time: Long,
+    @PrimaryKey val time: Long,
     val trackUri: String,
     val trackName: String,
     val artists: String,
@@ -22,84 +35,144 @@ data class HistoryItem(
     val removed: Boolean,
     /** Where the song sat in the playlist when it was taken out, counting from 0. */
     val position: Int?,
-    /** True once the song has been put back from the History list. */
+    /** True once the song has been put back from History. */
     val restored: Boolean = false,
     /** The Spotify id of [keepersName], so Undo keep can find it. Missing on items saved before version 0.2.4. */
     val keepersId: String? = null,
 )
 
+@Dao
+interface HistoryDao {
+    @Query("SELECT * FROM history ORDER BY time DESC")
+    suspend fun all(): List<HistoryItem>
+
+    @Query("SELECT * FROM history WHERE time = :time")
+    suspend fun get(time: Long): HistoryItem?
+
+    @Upsert
+    suspend fun save(item: HistoryItem)
+
+    @Upsert
+    suspend fun saveAll(items: List<HistoryItem>)
+
+    @Query("DELETE FROM history WHERE time = :time")
+    suspend fun delete(time: Long)
+
+    @Query("DELETE FROM history")
+    suspend fun deleteAll()
+
+    @Query("SELECT COUNT(*) FROM history")
+    suspend fun count(): Int
+
+    /** Songs older than [before], or past the newest [keep] (-1 = keep all). */
+    @Query("SELECT COUNT(*) FROM history WHERE time < :before OR time NOT IN (SELECT time FROM history ORDER BY time DESC LIMIT :keep)")
+    suspend fun countPastLimits(before: Long, keep: Int): Int
+
+    @Query("DELETE FROM history WHERE time < :before OR time NOT IN (SELECT time FROM history ORDER BY time DESC LIMIT :keep)")
+    suspend fun deletePastLimits(before: Long, keep: Int)
+}
+
+/** How many songs History holds and roughly how much room they take. */
+data class HistoryStats(val songs: Int, val bytes: Long)
+
+@Database(entities = [HistoryItem::class], version = 1, exportSchema = false)
+abstract class HistoryDatabase : RoomDatabase() {
+    abstract fun history(): HistoryDao
+}
+
 /**
- * The last [MAX] songs VibeCheck kept or skipped, newest first, saved on the phone,
+ * Every song VibeCheck kept or skipped, newest first, saved in a small database on the phone,
  * so a song removed by mistake can be found and put back.
+ *
+ * Before version 0.2.7 History was a file (history.json) holding the last 100 songs. The first
+ * time History is used after the update, those songs are copied into the database and the file
+ * is renamed to history-before-0.2.7.json as a backup.
  */
 object SongHistory {
-    const val MAX = 100
-
     @Volatile
-    private var file: File? = null
-    private var items: List<HistoryItem>? = null
+    private var appContext: Context? = null
+    @Volatile
+    private var db: HistoryDatabase? = null
+    private val opening = Mutex()
 
     fun init(context: Context) {
-        if (file == null) file = File(context.applicationContext.filesDir, "history.json")
+        if (appContext == null) appContext = context.applicationContext
     }
 
-    fun all(): List<HistoryItem> = synchronized(this) { loaded() }
+    suspend fun all(): List<HistoryItem> = dao().all()
 
-    fun add(item: HistoryItem) = change { listOf(item) + it }
+    /** Saves a new keep or skip, then drops songs past the limits chosen in Settings. */
+    suspend fun add(item: HistoryItem) {
+        dao().save(item)
+        trim()
+    }
+
+    /** How many songs the limits in Settings would drop if they were [days] and [songs] (0 = no limit). */
+    suspend fun countPastLimits(days: Int, songs: Int): Int = dao().countPastLimits(cutoff(days), keep(songs))
+
+    /** Drops songs past the limits chosen in Settings: older than the time limit, or past the song limit. */
+    suspend fun trim() {
+        val prefs = Prefs(appContext ?: return)
+        val days = prefs.historyMaxDays
+        val songs = prefs.historyMaxSongs
+        if (days <= 0 && songs <= 0) return
+        dao().deletePastLimits(cutoff(days), keep(songs))
+    }
+
+    suspend fun stats(): HistoryStats {
+        val count = dao().count()
+        val context = appContext ?: return HistoryStats(count, 0)
+        val file = context.getDatabasePath("history.db")
+        val bytes = listOf(file, File(file.path + "-wal"), File(file.path + "-shm")).sumOf { if (it.exists()) it.length() else 0L }
+        return HistoryStats(count, bytes)
+    }
+
+    private fun cutoff(days: Int) = if (days > 0) System.currentTimeMillis() - days * 86_400_000L else 0L
+    private fun keep(songs: Int) = if (songs > 0) songs else -1
 
     /** Takes an item back out, for Undo. */
-    fun remove(time: Long) = change { list -> list.filterNot { it.time == time } }
+    suspend fun remove(time: Long) = dao().delete(time)
 
-    fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
+    suspend fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
 
     /** Changes one item, found by its [HistoryItem.time]. */
-    fun update(time: Long, edit: (HistoryItem) -> HistoryItem) = change { list -> list.map { if (it.time == time) edit(it) else it } }
-
-    fun clear() = change { emptyList() }
-
-    private fun change(edit: (List<HistoryItem>) -> List<HistoryItem>) = synchronized(this) {
-        val updated = edit(loaded()).take(MAX)
-        items = updated
-        save(updated)
+    suspend fun update(time: Long, edit: (HistoryItem) -> HistoryItem) {
+        val dao = dao()
+        dao.get(time)?.let { dao.save(edit(it)) }
     }
 
-    private fun loaded(): List<HistoryItem> {
-        items?.let { return it }
-        val f = file
-        val list = try {
-            if (f == null || !f.exists()) emptyList()
-            else JSONArray(f.readText()).let { arr -> (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) } }
+    suspend fun clear() = dao().deleteAll()
+
+    private suspend fun dao(): HistoryDao = (db ?: open()).history()
+
+    private suspend fun open(): HistoryDatabase = opening.withLock {
+        db?.let { return it }
+        val context = appContext ?: error("SongHistory.init wasn't called")
+        val database = Room.databaseBuilder<HistoryDatabase>(context, context.getDatabasePath("history.db").absolutePath)
+            .setDriver(AndroidSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .build()
+        moveOldFile(context, database.history())
+        db = database
+        database
+    }
+
+    /** Copies the songs from the old history.json into the database, once. */
+    private suspend fun moveOldFile(context: Context, dao: HistoryDao) {
+        val old = File(context.filesDir, "history.json")
+        if (!old.exists()) return
+        val items = try {
+            JSONArray(old.readText()).let { arr -> (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) } }
         } catch (e: Exception) {
-            DebugLog.e("History couldn't be read; starting it again", e)
-            emptyList()
+            DebugLog.e("The old history file couldn't be read, so it was left as it is", e)
+            old.renameTo(File(context.filesDir, "history-unreadable.json"))
+            return
         }
-        items = list
-        return list
+        // If saving fails, the file stays and the copy is tried again next time.
+        dao.saveAll(items)
+        old.renameTo(File(context.filesDir, "history-before-0.2.7.json"))
+        DebugLog.i("Moved ${items.size} History songs into the database")
     }
-
-    private fun save(list: List<HistoryItem>) {
-        val f = file ?: return
-        try {
-            f.writeText(JSONArray().apply { list.forEach { put(toJson(it)) } }.toString())
-        } catch (e: Exception) {
-            DebugLog.e("Couldn't save history", e)
-        }
-    }
-
-    private fun toJson(i: HistoryItem) = JSONObject()
-        .put("time", i.time)
-        .put("uri", i.trackUri)
-        .put("name", i.trackName)
-        .put("artists", i.artists)
-        .put("image", i.imageUrl ?: "")
-        .put("sourceId", i.sourceId)
-        .put("sourceName", i.sourceName)
-        .put("kept", i.kept)
-        .put("keepersName", i.keepersName ?: "")
-        .put("removed", i.removed)
-        .put("position", i.position ?: -1)
-        .put("restored", i.restored)
-        .put("keepersId", i.keepersId ?: "")
 
     private fun fromJson(o: JSONObject) = HistoryItem(
         time = o.getLong("time"),

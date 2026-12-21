@@ -51,6 +51,21 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_button_labels", true)
         set(value) = sp.edit { putBoolean("show_button_labels", value) }
 
+    /** A HistoryView name: how History was last shown (list, cover wall or timeline). */
+    var historyView: String?
+        get() = sp.getString("history_view", null)
+        set(value) = sp.edit { putString("history_view", value) }
+
+    /** History drops songs older than this many days. 0 = no limit. */
+    var historyMaxDays: Int
+        get() = sp.getInt("history_max_days", 0)
+        set(value) = sp.edit { putInt("history_max_days", value) }
+
+    /** History holds at most this many songs, dropping the oldest. 0 = no limit. */
+    var historyMaxSongs: Int
+        get() = sp.getInt("history_max_songs", 0)
+        set(value) = sp.edit { putInt("history_max_songs", value) }
+
     /** 0 = start each song from the beginning, otherwise jump this far in (percent). */
     var startPercent: Int
         get() = sp.getInt(KEY_START, 0)
