@@ -392,6 +392,7 @@ class SkipRunner(
             sourceName = playlist.name,
             kept = kept,
             keepersName = if (kept) keepers?.name else null,
+            keepersId = if (kept) keepers?.id else null,
             removed = removed,
             position = if (removed) entry.position - removedPositions.count { it < entry.position } else null,
         )

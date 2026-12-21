@@ -21,6 +21,12 @@ object Lucide {
     val History: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_history)
     /** The tick inside the countdown circle once a song is kept. */
     val Kept: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_kept)
+    /** History: keep a skipped song after all. */
+    val KeepAfterAll: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_keep_after_all)
+    /** History: take a kept song back out of where it was kept. */
+    val UndoKeep: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_undo_keep)
+    /** History: play a song again, shown on its cover. */
+    val PlayAgain: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_play_again)
     val Keep: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_keep)
     val LogOut: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_log_out)
     val Pause: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_pause)
