@@ -50,8 +50,6 @@ enum class SortOrder(val label: String) {
 data class SessionConfig(
     val playlist: Playlist,
     val sort: SortOrder,
-    /** 1 = start with the first song in the sorted order. */
-    val startAt: Int,
     /** When set, skipped songs are removed from [playlist] and kept songs move here. */
     val keepers: Playlist?,
     /** Load the songs from Spotify even if a saved copy looks up to date. */
@@ -74,8 +72,6 @@ data class SessionUi(
     val secondsLeft: Int? = null,
     val paused: Boolean = false,
     val kept: Boolean = false,
-    val liked: Boolean = false,
-    val addedTo: List<String> = emptyList(),
     /** 1-based place of the current song in VibeCheck's list, and the list's length. */
     val position: Int = 0,
     val total: Int = 0,
@@ -90,22 +86,35 @@ data class SessionUi(
     val finishedMessage: String? = null,
 )
 
+/**
+ * The line under the song's name on the media card, the notification and the widget.
+ * [withPaused] and [withCountdown] add what only some of those have no other place to show.
+ */
+fun SessionUi.subtitle(withPaused: Boolean = false, withCountdown: Boolean = false): String {
+    val track = track ?: return status.ifBlank { "Getting ready…" }
+    return when {
+        kept -> "Kept ✓ · ${track.artists}"
+        withPaused && paused -> "Paused · ${track.artists}"
+        withCountdown && secondsLeft != null -> "Skipping in ${secondsLeft}s · ${track.artists}"
+        withCountdown && status.isNotBlank() -> status
+        else -> track.artists
+    }
+}
+
 sealed interface Command {
     /** True for commands about the song playing now. */
     val needsSong: Boolean
         get() = when (this) {
-            Keep, Like, SkipNow, TogglePause, is AddTo, is AddTime -> true
+            Keep, SkipNow, TogglePause, is AddTime -> true
             Undo, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
         }
 
     data object Keep : Command
-    data object Like : Command
     data object SkipNow : Command
     data object Undo : Command
     /** Pauses Spotify and the countdown, or carries on if already paused. */
     data object TogglePause : Command
     data object Stop : Command
-    data class AddTo(val playlist: Playlist) : Command
     /** New listening time, in seconds. Applies to the song playing now, too. */
     data class ChangeListen(val seconds: Int) : Command
     /** New start point, as a percent of each song. Jumps the song playing now there, too. */

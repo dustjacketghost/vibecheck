@@ -17,7 +17,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -28,7 +27,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.res.painterResource
@@ -42,19 +40,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -91,11 +83,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.HistoryNotice
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.DebugLog
-import app.vibecheck.session.Command
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionUi
-import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
 import app.vibecheck.update.Updater
 import kotlin.math.roundToInt
@@ -569,36 +559,6 @@ internal fun ColorPicker(vm: MainViewModel) {
             }
         }
     }
-}
-
-@Composable
-internal fun AddToDialog(ui: SessionUi, vm: MainViewModel, onDismiss: () -> Unit) {
-    val options = vm.editablePlaylists.filter { it.id != ui.playlist?.id }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Add to a playlist") },
-        text = {
-            when {
-                vm.loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                options.isEmpty() -> Text("You don't have any other playlists you can add to yet.")
-                else -> LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(options, key = { it.id }) { playlist ->
-                        val added = playlist.name in ui.addedTo
-                        ListItem(
-                            headlineContent = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = { if (added) Icon(Lucide.Check, contentDescription = "Added") },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable(enabled = !added) {
-                                Session.send(Command.AddTo(playlist))
-                                onDismiss()
-                            },
-                        )
-                    }
-                }
-            }
-        },
-    )
 }
 
 /**

@@ -35,6 +35,8 @@ import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
 import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.spotify.TRACK_URI
+import app.vibecheck.spotify.pickDevice
 import app.vibecheck.spotify.SpotifyException
 import app.vibecheck.update.UpdateInfo
 import app.vibecheck.update.Updater
@@ -198,7 +200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             return Result.failure(IllegalStateException(problem))
         }
-        return Result.success(SessionConfig(playlist, sortOrder, 1, target, reloadSongs))
+        return Result.success(SessionConfig(playlist, sortOrder, target, reloadSongs))
     }
 
     fun startSession(context: Context, config: SessionConfig) {
@@ -598,9 +600,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         historyChange(item, "Couldn't play the song") {
-            val devices = client.devices().filter { !it.isRestricted }
-            val phone = devices.filter { it.type.equals("Smartphone", ignoreCase = true) }
-            val device = phone.firstOrNull { it.isActive } ?: phone.firstOrNull() ?: devices.firstOrNull { it.isActive }
+            val device = pickDevice(client.devices())
             if (device != null) {
                 client.playTracks(device.id, listOf(item.trackUri))
                 DebugLog.i("Played a song again from History")
@@ -855,7 +855,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** What a Spotify song link starts with, before its id. */
-private const val TRACK_URI = "spotify:track:"
 /** One "Get Several Tracks" request holds this many songs. */
 private const val EXPLICIT_LOOKUPS_PER_OPEN = 50
 private const val UPDATE_CHECK_EVERY_MS = 60 * 60 * 1000L

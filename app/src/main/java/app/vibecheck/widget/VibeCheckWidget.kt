@@ -15,6 +15,7 @@ import app.vibecheck.data.Prefs
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
+import app.vibecheck.session.subtitle
 
 /**
  * VibeCheck's home-screen widget. During a session it shows the song, its album art, the
@@ -86,15 +87,7 @@ class VibeCheckWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_session, View.VISIBLE)
             val track = ui.track
             views.setTextViewText(R.id.widget_title, track?.name ?: ui.playlist?.name ?: context.getString(R.string.app_name))
-            views.setTextViewText(
-                R.id.widget_subtitle,
-                when {
-                    track == null -> ui.status.ifBlank { "Getting ready…" }
-                    ui.kept -> "Kept ✓ · ${track.artists}"
-                    ui.paused -> "Paused · ${track.artists}"
-                    else -> track.artists
-                },
-            )
+            views.setTextViewText(R.id.widget_subtitle, ui.subtitle(withPaused = true))
             views.setViewVisibility(R.id.widget_explicit, if (track?.explicit == true) View.VISIBLE else View.GONE)
             if (track != null && art != null) {
                 views.setImageViewBitmap(R.id.widget_art, Bitmap.createScaledBitmap(art, ART_SIZE_PX, ART_SIZE_PX, true))

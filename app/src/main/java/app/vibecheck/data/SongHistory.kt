@@ -125,7 +125,7 @@ private val addKeepAdded = object : Migration(2, 3) {
  * time History is used after the update, those songs are copied into the database and the file
  * is renamed to history-before-0.2.7.json as a backup.
  */
-object SongHistory {
+object SongHistory : HistoryLog {
     @Volatile
     private var appContext: Context? = null
     @Volatile
@@ -143,7 +143,7 @@ object SongHistory {
     suspend fun all(): List<HistoryItem> = dao().all()
 
     /** Saves a new keep or skip, then drops songs past the limits chosen in Settings. */
-    suspend fun add(item: HistoryItem) {
+    override suspend fun add(item: HistoryItem) {
         dao().save(item)
         trim()
         sessionChangeCount.update { it + 1 }
@@ -183,7 +183,7 @@ object SongHistory {
     }
 
     /** Takes an item back out, for Undo. */
-    suspend fun remove(time: Long) {
+    override suspend fun remove(time: Long) {
         dao().delete(time)
         sessionChangeCount.update { it + 1 }
     }
@@ -192,13 +192,15 @@ object SongHistory {
      * Marks an item's song as taken out of its playlist, where it sat at [position], or as back in it
      * when [position] is null. Anything changed in History meanwhile stays.
      */
-    suspend fun setRemoved(time: Long, position: Int?) {
+    override suspend fun setRemoved(time: Long, position: Int?) {
         update(time) { it.copy(removed = position != null, position = position) }
         sessionChangeCount.update { it + 1 }
     }
 
     /** Notes whether keeping the song added it to the kept-songs playlist, or it was there already. */
-    suspend fun setKeepAdded(time: Long, added: Boolean) = update(time) { it.copy(keepAdded = added) }
+    override suspend fun setKeepAdded(time: Long, added: Boolean) {
+        update(time) { it.copy(keepAdded = added) }
+    }
 
     suspend fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
 

@@ -81,11 +81,7 @@ internal class MediaCard(
     private fun updateMetadata(ui: SessionUi) {
         val track = ui.track
         val title = track?.name ?: ui.playlist?.name ?: context.getString(R.string.app_name)
-        val subtitle = when {
-            track == null -> ui.status.ifBlank { "Getting ready…" }
-            ui.kept -> "Kept ✓ · ${track.artists}"
-            else -> track.artists
-        }
+        val subtitle = ui.subtitle()
         // The progress bar shows the countdown, so its length is the listening time.
         // While a kept song plays through there's no countdown, and no bar.
         val countdownMs = if (ui.secondsLeft != null) ui.listenSeconds * 1000L else null
