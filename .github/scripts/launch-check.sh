@@ -7,8 +7,8 @@ set -eu
 
 APK="$1"
 APP="app.vibecheck"
-# The button on the first screen of an app that isn't logged in.
-FIRST_SCREEN="Connect Spotify"
+# Words from the set-up page, which is the first screen of a freshly installed app.
+FIRST_SCREEN="Open the Spotify dashboard"
 
 screen_text() {
     adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
