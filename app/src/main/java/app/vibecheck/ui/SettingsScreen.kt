@@ -451,20 +451,27 @@ private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> U
 private val historyDayChoices = listOf(30 to "1 month", 90 to "3 months", 180 to "6 months", 365 to "1 year", 0 to "No limit")
 private val historySongChoices = listOf(500 to "500 songs", 1000 to "1,000 songs", 5000 to "5,000 songs", 10000 to "10,000 songs", 0 to "No limit")
 
+/** Megabytes. A song takes about 250 bytes, so each choice says roughly how many songs it holds. */
+private val historySizeChoices = listOf(1 to "1 MB", 5 to "5 MB", 20 to "20 MB", 0 to "No limit")
+private val historySizeSongs = mapOf(1 to "4,000 songs", 5 to "20,000 songs", 20 to "80,000 songs")
+
+/** New limits for History, waiting for a yes because they would drop [dropped] songs right away. */
+private class PendingLimits(val days: Int, val songs: Int, val mb: Int, val dropped: Int)
+
 /**
- * How long History keeps songs and how many it holds. Whichever limit is reached first wins.
+ * How long History keeps songs, how many it holds and how much room they take. Whichever limit is reached first wins.
  * If a new limit would drop songs right away, it asks first. Also shows the size and a Clear button.
  */
 @Composable
 private fun HistoryLimits(vm: MainViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var pending by remember { mutableStateOf<PendingLimits?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
-    fun choose(days: Int, songs: Int) {
+    fun choose(days: Int = vm.historyMaxDays, songs: Int = vm.historyMaxSongs, mb: Int = vm.historyMaxMb) {
         scope.launch {
-            val dropped = vm.songsPastLimits(days, songs)
-            if (dropped > 0) pending = Triple(days, songs, dropped) else vm.updateHistoryLimits(days, songs)
+            val dropped = vm.songsPastLimits(days, songs, mb)
+            if (dropped > 0) pending = PendingLimits(days, songs, mb, dropped) else vm.updateHistoryLimits(days, songs, mb)
         }
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -474,8 +481,9 @@ private fun HistoryLimits(vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        LimitMenu("For", historyDayChoices, vm.historyMaxDays) { choose(it, vm.historyMaxSongs) }
-        LimitMenu("Up to", historySongChoices, vm.historyMaxSongs) { choose(vm.historyMaxDays, it) }
+        LimitMenu("For", historyDayChoices, vm.historyMaxDays) { choose(days = it) }
+        LimitMenu("Up to", historySongChoices, vm.historyMaxSongs) { choose(songs = it) }
+        LimitMenu("Size", historySizeChoices, vm.historyMaxMb, historySizeSongs) { choose(mb = it) }
         vm.historyStats?.let { stats ->
             val songs = if (stats.songs == 1) "1 song" else "%,d songs".format(stats.songs)
             Text(
@@ -490,20 +498,20 @@ private fun HistoryLimits(vm: MainViewModel) {
             Text("Clear history")
         }
     }
-    pending?.let { (days, songs, dropped) ->
+    pending?.let { new ->
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Remove older songs?") },
             text = {
                 Text(
-                    (if (dropped == 1) "1 song is" else "%,d songs are".format(dropped)) +
+                    (if (new.dropped == 1) "1 song is" else "%,d songs are".format(new.dropped)) +
                         " past the new limit and will be removed from History now. Nothing changes in Spotify. This can't be undone.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     pending = null
-                    vm.updateHistoryLimits(days, songs)
+                    vm.updateHistoryLimits(new.days, new.songs, new.mb)
                 }) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
@@ -525,9 +533,9 @@ private fun HistoryLimits(vm: MainViewModel) {
     }
 }
 
-/** A label with a drop-down button on the right, like "For  [1 year v]". */
+/** A label with a drop-down button on the right, like "For  [1 year v]". [notes] adds words after a choice in the open menu. */
 @Composable
-private fun LimitMenu(label: String, choices: List<Pair<Int, String>>, value: Int, onPick: (Int) -> Unit) {
+private fun LimitMenu(label: String, choices: List<Pair<Int, String>>, value: Int, notes: Map<Int, String> = emptyMap(), onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -543,7 +551,7 @@ private fun LimitMenu(label: String, choices: List<Pair<Int, String>>, value: In
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 choices.forEach { (v, text) ->
                     DropdownMenuItem(
-                        text = { Text(text) },
+                        text = { Text(notes[v]?.let { "$text · $it" } ?: text) },
                         trailingIcon = { if (v == value) Icon(Lucide.Check, contentDescription = "Selected") },
                         onClick = {
                             open = false
