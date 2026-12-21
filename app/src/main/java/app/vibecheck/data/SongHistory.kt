@@ -14,6 +14,9 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -110,6 +113,10 @@ object SongHistory {
     private var db: HistoryDatabase? = null
     private val opening = Mutex()
 
+    private val sessionChangeCount = MutableStateFlow(0)
+    /** Goes up each time listening adds a song or takes one back out, so an open History can refresh. */
+    val sessionChanges: StateFlow<Int> = sessionChangeCount
+
     fun init(context: Context) {
         if (appContext == null) appContext = context.applicationContext
     }
@@ -120,6 +127,7 @@ object SongHistory {
     suspend fun add(item: HistoryItem) {
         dao().save(item)
         trim()
+        sessionChangeCount.update { it + 1 }
     }
 
     /** How many songs the limits in Settings would drop if they were [days] and [songs] (0 = no limit). */
@@ -146,7 +154,10 @@ object SongHistory {
     private fun keep(songs: Int) = if (songs > 0) songs else -1
 
     /** Takes an item back out, for Undo. */
-    suspend fun remove(time: Long) = dao().delete(time)
+    suspend fun remove(time: Long) {
+        dao().delete(time)
+        sessionChangeCount.update { it + 1 }
+    }
 
     suspend fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
 
