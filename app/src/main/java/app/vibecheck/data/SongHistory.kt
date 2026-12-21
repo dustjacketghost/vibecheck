@@ -47,6 +47,11 @@ data class HistoryItem(
     val keepersId: String? = null,
     /** True if Spotify marks the song explicit. Null until it's looked up, on songs from before version 0.2.13. */
     val explicit: Boolean? = null,
+    /**
+     * For a kept song: false if it was already in [keepersName] before, so the keep added nothing
+     * and Undo keep must leave it there. Null when that isn't known, as on items from before version 0.2.22.
+     */
+    val keepAdded: Boolean? = null,
 )
 
 @Dao
@@ -93,7 +98,7 @@ interface HistoryDao {
 /** How many songs History holds and roughly how much room they take. */
 data class HistoryStats(val songs: Int, val bytes: Long)
 
-@Database(entities = [HistoryItem::class], version = 2, exportSchema = false)
+@Database(entities = [HistoryItem::class], version = 3, exportSchema = false)
 abstract class HistoryDatabase : RoomDatabase() {
     abstract fun history(): HistoryDao
 }
@@ -102,6 +107,13 @@ abstract class HistoryDatabase : RoomDatabase() {
 private val addExplicit = object : Migration(1, 2) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE history ADD COLUMN explicit INTEGER")
+    }
+}
+
+/** Version 0.2.22 added whether a keep really added the song. Items already in History start without it. */
+private val addKeepAdded = object : Migration(2, 3) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE history ADD COLUMN keepAdded INTEGER")
     }
 }
 
@@ -185,6 +197,9 @@ object SongHistory {
         sessionChangeCount.update { it + 1 }
     }
 
+    /** Notes whether keeping the song added it to the kept-songs playlist, or it was there already. */
+    suspend fun setKeepAdded(time: Long, added: Boolean) = update(time) { it.copy(keepAdded = added) }
+
     suspend fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
 
     /** Changes one item, found by its [HistoryItem.time]. */
@@ -208,7 +223,7 @@ object SongHistory {
         val context = appContext ?: error("SongHistory.init wasn't called")
         val database = Room.databaseBuilder<HistoryDatabase>(context, context.getDatabasePath("history.db").absolutePath)
             .setDriver(AndroidSQLiteDriver())
-            .addMigrations(addExplicit)
+            .addMigrations(addExplicit, addKeepAdded)
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
         moveOldFile(context, database.history())

@@ -138,8 +138,13 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
 
     private suspend fun postToken(form: FormBody): JSONObject {
         val request = Request.Builder().url(TOKEN_URL).post(form).build()
-        val (code, text) = withContext(Dispatchers.IO) {
-            http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+        val (code, text) = try {
+            withContext(Dispatchers.IO) {
+                http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+            }
+        } catch (e: java.io.IOException) {
+            DebugLog.e("Couldn't reach Spotify's login service", e)
+            throw SpotifyException(0, "NETWORK", "Couldn't reach Spotify. Check your connection and try again.")
         }
         val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
         if (code !in 200..299) {
@@ -192,30 +197,46 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return result
     }
 
-    /** Every playable song in a playlist, in playlist order. Local files and unavailable songs are left out. */
-    /** One page of a playlist: its playable songs, how many items the page held, and the playlist's size. */
+    /**
+     * One page of a playlist: its playable songs (local files and unavailable songs are left out),
+     * how many items the page held, and the playlist's size.
+     */
     class PlaylistPage(val entries: List<PlaylistEntry>, val itemCount: Int, val total: Int)
+
+    /** A playlist's version tag and how many items it holds. [total] is null if Spotify didn't say. */
+    class PlaylistVersion(val snapshot: String, val total: Int?)
 
     /** Set once Spotify ignores the short field list, so later pages ask for everything. */
     @Volatile
     private var skipItemFields = false
 
     /**
-     * The items of a playlist from [offset], at most 100. Asks Spotify for only the details
-     * VibeCheck uses, which makes a long playlist load much faster.
+     * The items of a playlist from [offset], at most [limit] (100 is the most Spotify gives). Asks
+     * Spotify for only the details VibeCheck uses, which makes a long playlist load much faster.
      */
-    suspend fun playlistPage(playlistId: String, offset: Int): PlaylistPage {
-        val query = mutableMapOf("limit" to "100", "offset" to offset.toString(), "additional_types" to "track")
+    suspend fun playlistPage(playlistId: String, offset: Int, limit: Int = 100): PlaylistPage {
+        val query = mutableMapOf("limit" to limit.toString(), "offset" to offset.toString(), "additional_types" to "track")
         if (!skipItemFields) query["fields"] = ITEM_FIELDS
-        val page = JSONObject(call("GET", "/playlists/$playlistId/items", query).orEmpty())
+        val text = call("GET", "/playlists/$playlistId/items", query).orEmpty()
+        // Reading a long answer takes a moment, so it's kept off the thread that draws the screen.
+        val parsed = withContext(Dispatchers.Default) { parsePage(text, offset) }
+        if (parsed == null) {
+            // Every item came back without its song: Spotify didn't take the field list. Ask again without it.
+            DebugLog.e("Spotify ignored the short field list; loading full song details instead")
+            skipItemFields = true
+            return playlistPage(playlistId, offset, limit)
+        }
+        return parsed
+    }
+
+    /** Null if the short field list was asked for and every item came back without its song. */
+    private fun parsePage(text: String, offset: Int): PlaylistPage? {
+        val page = JSONObject(text)
         val items = page.optJSONArray("items") ?: JSONArray()
         if (!skipItemFields && items.length() > 0 &&
             (0 until items.length()).none { items.optJSONObject(it)?.let { e -> e.has("item") || e.has("track") } == true }
         ) {
-            // Every item came back without its song: Spotify didn't take the field list. Ask again without it.
-            DebugLog.e("Spotify ignored the short field list; loading full song details instead")
-            skipItemFields = true
-            return playlistPage(playlistId, offset)
+            return null
         }
         val entries = mutableListOf<PlaylistEntry>()
         for (i in 0 until items.length()) {
@@ -262,9 +283,16 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return result to total
     }
 
-    /** The playlist's current version tag. It changes whenever the playlist does. */
-    suspend fun playlistSnapshot(playlistId: String): String? =
-        JSONObject(call("GET", "/playlists/$playlistId", mapOf("fields" to "snapshot_id")).orEmpty()).str("snapshot_id")
+    /**
+     * The playlist's current version tag, which changes whenever the playlist does, and its size,
+     * in one request. Null if Spotify sent no version tag.
+     */
+    suspend fun playlistVersion(playlistId: String): PlaylistVersion? {
+        val json = JSONObject(call("GET", "/playlists/$playlistId", mapOf("fields" to "snapshot_id,items(total)")).orEmpty())
+        val snapshot = json.str("snapshot_id") ?: return null
+        val items = json.optJSONObject("items")
+        return PlaylistVersion(snapshot, if (items != null && items.has("total")) items.optInt("total") else null)
+    }
 
     /**
      * Adds a song to a playlist, at [position] if given, otherwise at the end.

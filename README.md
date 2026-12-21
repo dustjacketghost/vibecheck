@@ -3,7 +3,7 @@
 Speed-listen through a Spotify playlist. VibeCheck plays each song for a set number of seconds, then skips it, unless you decide to keep it.
 
 - **Pick a playlist**, then choose the order: playlist order, newest or oldest added, newest or oldest release, artist, title, album, shortest, longest or shuffle. You can also start partway through.
-- **Clean up as you go (optional):** skipped songs are removed from the playlist, and kept songs move to a playlist you choose, such as a new "Keepers" playlist. A kept song is only removed once it's safely in the other playlist. **Undo** puts the last song back where it was and plays it again. This works on playlists you own or collaborate on.
+- **Clean up as you go (optional):** skipped songs are removed from the playlist, and kept songs move to a playlist you choose, such as a new "Keepers" playlist. A kept song is only removed once it's safely in the other playlist, and it isn't added twice if it's there already. If a song is in the playlist more than once, only the copy you heard goes. **Undo** puts the last song back where it was and plays it again. This works on playlists you own or collaborate on, and kept songs have to go somewhere other than the playlist you're listening to.
 - **Choose how long to listen** (5–60 seconds) and **where each song starts**: the beginning, 25% in, or the middle.
 - Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.** The next song waits behind it and shows right away; its countdown starts once Spotify is playing it.
 - Songs Spotify marks explicit get a small **E** before the artist's name, on the listening page, in History, on the widget and in the media controls.

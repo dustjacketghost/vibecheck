@@ -362,7 +362,7 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
             Box {
                 OutlinedButton(onClick = { keepersMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        vm.keepers?.name ?: "Choose a playlist",
+                        vm.keepersFor(playlist)?.name ?: "Choose a playlist",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -412,6 +412,7 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
 @Composable
 private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> Unit) {
     val context = LocalContext.current
+    var confirmLogOut by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadHistoryStats() }
     // "Checked just now" shouldn't still be there the next time this tab opens.
     DisposableEffect(Unit) { onDispose { vm.clearUpdateCheck() } }
@@ -439,10 +440,29 @@ private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> U
                 HorizontalDivider()
                 // Logging out would cut the session off before its last changes are saved.
                 ActionRow(Lucide.LogOut, "Log out", if (listening) "Stop listening first" else null) {
-                    if (listening) vm.message = "Go back to the song and tap Stop, then log out." else vm.logOut()
+                    if (listening) vm.message = "Go back to the song and tap Stop, then log out." else confirmLogOut = true
                 }
             }
         }
+    }
+    if (confirmLogOut) {
+        AlertDialog(
+            onDismissRequest = { confirmLogOut = false },
+            title = { Text("Log out?") },
+            text = {
+                Text(
+                    "History on this phone will be deleted, so songs can no longer be put back from it. " +
+                        "Stats and your settings stay. Nothing changes in Spotify."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogOut = false
+                    vm.logOut()
+                }) { Text("Log out") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogOut = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -468,7 +488,8 @@ private fun HistoryLimits(vm: MainViewModel) {
     var confirmClear by remember { mutableStateOf(false) }
     fun choose(days: Int = vm.historyMaxDays, songs: Int = vm.historyMaxSongs, mb: Int = vm.historyMaxMb) {
         scope.launch {
-            val dropped = vm.songsPastLimits(days, songs, mb)
+            // Null means History couldn't be read. The limit then stays as it is, and a message says why.
+            val dropped = vm.songsPastLimits(days, songs, mb) ?: return@launch
             if (dropped > 0) pending = PendingLimits(days, songs, mb, dropped) else vm.updateHistoryLimits(days, songs, mb)
         }
     }

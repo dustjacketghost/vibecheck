@@ -45,6 +45,9 @@ class SessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wakeLockJob: Job? = null
+    /** True from the end of a session until its last playlist changes are done. */
+    private var finishing = false
     private lateinit var mediaCard: MediaCard
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -78,7 +81,7 @@ class SessionService : Service() {
     private fun refresh() {
         val ui = Session.ui.value
         mediaCard.update(ui, onArtLoaded = ::refresh)
-        if (ui.running) {
+        if (ui.running && !finishing) {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(ui))
         }
         VibeCheckWidget.show(this, ui, mediaCard.art)
@@ -98,13 +101,15 @@ class SessionService : Service() {
             ACTION_UNDO -> Session.send(Command.Undo)
             ACTION_STOP -> stopSession()
         }
-        if (runJob?.isActive != true && intent?.action != ACTION_START) stopSelf()
+        if (runJob?.isActive != true && !finishing && intent?.action != ACTION_START) stopSelf()
         return START_NOT_STICKY
     }
 
     private fun startSession(config: SessionConfig) {
         val playlist = config.playlist
         runJob?.cancel()
+        finishing = false
+        mediaCard.session.isActive = true
         val prefs = Prefs(this)
         Session.update {
             SessionUi(running = true, playlist = playlist, listenSeconds = prefs.listenSeconds, status = "Connecting to Spotify…")
@@ -132,7 +137,11 @@ class SessionService : Service() {
      * loading songs or waiting on Spotify, it's stopped outright after a few seconds.
      */
     private fun stopSession() {
-        val runner = Session.runner ?: return stopSelf()
+        val runner = Session.runner ?: run {
+            // While the last playlist changes are finishing, the service stays until they're done.
+            if (!finishing) stopSelf()
+            return
+        }
         DebugLog.i("Stop pressed")
         if (runner.startedPlayback) {
             // Stop means stop the music too. Runs outside the service's own scope, so it still
@@ -167,10 +176,40 @@ class SessionService : Service() {
         DebugLog.i("Session ended: $message")
         Session.runner = null
         Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message) }
+        if (!TidyQueue.busy) return shutDown()
+
+        // The last songs' playlist changes are still on their way to Spotify. Android may close
+        // an app that has nothing showing, so the notification stays until they're done.
+        DebugLog.i("Waiting for the last clean-up before closing")
+        finishing = true
+        // The song's card and its buttons go away now. Only the plain notification stays.
+        mediaCard.session.isActive = false
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, finishingNotification())
+        scope.launch {
+            TidyQueue.waitUntilDone(FINISH_CLEAN_UP_MS)
+            // A new session may have started meanwhile. It keeps the service for itself.
+            if (finishing && Session.runner == null) shutDown()
+        }
+    }
+
+    private fun shutDown() {
+        finishing = false
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
+
+    private fun finishingNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("Finishing the last playlist changes…")
+            .setContentIntent(openAppIntent())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
 
     override fun onDestroy() {
         scope.cancel()
@@ -245,17 +284,25 @@ class SessionService : Service() {
     )
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
         // Keeps the countdown ticking while the screen is off. Released when the session ends.
-        wakeLock = getSystemService(PowerManager::class.java)
+        val lock = wakeLock ?: getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeCheck:session")
-            .apply {
-                setReferenceCounted(false)
-                acquire(3 * 60 * 60 * 1000L)
+            .apply { setReferenceCounted(false) }
+            .also { wakeLock = it }
+        // Android wants a time limit on these, as a safety net. A session can run longer than
+        // any sensible limit, so the lock is taken again well before each limit runs out.
+        wakeLockJob?.cancel()
+        wakeLockJob = scope.launch {
+            while (true) {
+                lock.acquire(WAKE_LOCK_MS)
+                delay(WAKE_LOCK_MS / 2)
             }
+        }
     }
 
     private fun releaseWakeLock() {
+        wakeLockJob?.cancel()
+        wakeLockJob = null
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
     }
@@ -266,6 +313,9 @@ class SessionService : Service() {
         private const val CHANNEL_ID = "session"
         private const val NOTIFICATION_ID = 1
         private const val STOP_GRACE_MS = 3_000L
+        /** How long the notification stays after a session for its last playlist changes. */
+        private const val FINISH_CLEAN_UP_MS = 60_000L
+        private const val WAKE_LOCK_MS = 60 * 60 * 1000L
         private const val ACTION_START = "app.vibecheck.START"
         const val ACTION_KEEP = "app.vibecheck.KEEP"
         const val ACTION_PAUSE = "app.vibecheck.PAUSE"
