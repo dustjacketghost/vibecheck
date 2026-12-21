@@ -392,7 +392,7 @@ private fun AppTab(vm: MainViewModel, onShowHistory: () -> Unit) {
 }
 
 @Composable
-private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String?, onClick: () -> Unit) {
+internal fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier

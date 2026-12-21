@@ -58,6 +58,8 @@ class SkipRunner(
     private val cache = PlaylistCache(context)
     private var allEntries: List<PlaylistEntry> = emptyList()
     private var savedSnapshot: String? = null
+    /** How many items the playlist held as loaded, counting songs Spotify can't play. */
+    private var loadedTotal = 0
 
     private class Decision(
         val index: Int,
@@ -138,35 +140,90 @@ class SkipRunner(
     }
 
     /**
-     * The playlist's songs: the copy saved on the phone if the playlist hasn't changed since,
-     * otherwise loaded from Spotify and saved for next time.
+     * The playlist's songs: the copy saved on the phone if the playlist hasn't changed since.
+     * If it has only grown, just the new songs at the end are loaded and added to the copy.
+     * Otherwise everything is loaded from Spotify and saved for next time.
      */
     private suspend fun loadSongs(): List<PlaylistEntry> {
         status("Checking ${playlist.name}…")
         val snapshot = attempt { client.playlistSnapshot(playlist.id) }
-        val saved = if (snapshot != null && !config.reloadSongs) cache.load(playlist.id, snapshot) else null
-        val all = if (saved != null) {
-            DebugLog.i("Using ${saved.size} saved songs; the playlist hasn't changed")
-            saved
-        } else {
-            DebugLog.i(
-                when {
-                    config.reloadSongs -> "Reloading songs, as asked"
-                    snapshot == null -> "Couldn't get the playlist's version; loading songs"
-                    cache.has(playlist.id) -> "The playlist changed since songs were saved; loading songs"
-                    else -> "No saved songs yet; loading songs"
-                }
-            )
-            status("Loading songs…")
-            val loaded = client.playlistEntries(playlist.id) { done, total ->
-                if (total > 0) status("Loading songs… $done of $total")
+        val saved = if (config.reloadSongs) null else cache.load(playlist.id)
+        var total = 0
+        val all = when {
+            saved != null && snapshot != null && saved.snapshot == snapshot -> {
+                DebugLog.i("Using ${saved.entries.size} saved songs; the playlist hasn't changed")
+                total = savedTotal(saved)
+                saved.entries
             }
-            if (snapshot != null && loaded.isNotEmpty()) cache.save(playlist.id, snapshot, loaded) else cache.delete(playlist.id)
-            loaded
+            else -> {
+                val topped = if (saved != null && snapshot != null) attempt { topUp(saved) } else null
+                val entries = if (topped != null) {
+                    total = topped.second
+                    topped.first
+                } else {
+                    DebugLog.i(
+                        when {
+                            config.reloadSongs -> "Reloading songs, as asked"
+                            snapshot == null -> "Couldn't get the playlist's version; loading songs"
+                            saved != null -> "The playlist changed since songs were saved; loading songs"
+                            else -> "No saved songs yet; loading songs"
+                        }
+                    )
+                    status("Loading songs…")
+                    val (loaded, count) = client.playlistEntries(playlist.id) { done, of ->
+                        if (of > 0) status("Loading songs… $done of $of")
+                    }
+                    total = count
+                    loaded
+                }
+                if (snapshot != null && entries.isNotEmpty()) cache.save(playlist.id, snapshot, total, entries)
+                else cache.delete(playlist.id)
+                entries
+            }
         }
         allEntries = all
+        loadedTotal = total
         savedSnapshot = snapshot.takeIf { all.isNotEmpty() }
         return all
+    }
+
+    /** How many items the playlist held when [saved] was made. Older copies didn't keep it. */
+    private fun savedTotal(saved: PlaylistCache.Saved): Int =
+        if (saved.total >= 0) saved.total else (saved.entries.maxOfOrNull { it.position } ?: -1) + 1
+
+    /**
+     * When a playlist changed only by songs being added at the end, loads just those and adds
+     * them to [saved]. Returns null, so everything gets loaded, if anything else might have
+     * changed. To check, it compares the first, a middle, and the last saved page with Spotify:
+     * if a song was removed or moved before the end, the songs after it sit in other places.
+     */
+    private suspend fun topUp(saved: PlaylistCache.Saved): Pair<List<PlaylistEntry>, Int>? {
+        val oldTotal = savedTotal(saved)
+        if (oldTotal < 300 || saved.entries.isEmpty()) return null
+        status("Checking for new songs…")
+        val savedUris = saved.entries.associate { it.position to it.track.uri }
+        val lastOffset = ((oldTotal - 1) / 100) * 100
+        var newTotal = 0
+        for (offset in listOf(0, (oldTotal / 200) * 100, lastOffset).distinct()) {
+            val page = client.playlistPage(playlist.id, offset)
+            if (offset == lastOffset) newTotal = page.total
+            val end = minOf(offset + page.itemCount, oldTotal)
+            val expected = savedUris.filterKeys { it in offset until end }
+            val actual = page.entries.filter { it.position < end }.associate { it.position to it.track.uri }
+            if (page.itemCount < minOf(100, oldTotal - offset) || expected != actual) {
+                DebugLog.i("Songs were removed or moved in the playlist, not just added at the end")
+                return null
+            }
+        }
+        if (newTotal < oldTotal) return null
+        val added = newTotal - oldTotal
+        DebugLog.i("The playlist grew from $oldTotal to $newTotal items; loading only the new ones")
+        if (added == 0) return saved.entries to oldTotal
+        status("Adding $added new songs…")
+        val (fresh, total) = client.playlistEntries(playlist.id, from = oldTotal) { done, of ->
+            if (of > 0) status("Adding new songs… $done of $of")
+        }
+        return (saved.entries + fresh) to total
     }
 
     /**
@@ -186,7 +243,7 @@ class SkipRunner(
         val remaining = allEntries
             .filter { it.position !in removedPositions }
             .map { e -> e.copy(position = e.position - removed.count { it < e.position }) }
-        cache.save(playlist.id, newSnapshot, remaining)
+        cache.save(playlist.id, newSnapshot, loadedTotal - removed.size, remaining)
     }
 
     /** Hands Spotify the next batch of songs, starting at queue index [from]. */

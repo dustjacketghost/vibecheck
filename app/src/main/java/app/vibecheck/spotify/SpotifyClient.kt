@@ -179,40 +179,73 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     }
 
     /** Every playable song in a playlist, in playlist order. Local files and unavailable songs are left out. */
-    suspend fun playlistEntries(playlistId: String, onProgress: (loaded: Int, total: Int) -> Unit = { _, _ -> }): List<PlaylistEntry> {
+    /** One page of a playlist: its playable songs, how many items the page held, and the playlist's size. */
+    class PlaylistPage(val entries: List<PlaylistEntry>, val itemCount: Int, val total: Int)
+
+    /** Set once Spotify ignores the short field list, so later pages ask for everything. */
+    @Volatile
+    private var skipItemFields = false
+
+    /**
+     * The items of a playlist from [offset], at most 100. Asks Spotify for only the details
+     * VibeCheck uses, which makes a long playlist load much faster.
+     */
+    suspend fun playlistPage(playlistId: String, offset: Int): PlaylistPage {
+        val query = mutableMapOf("limit" to "100", "offset" to offset.toString(), "additional_types" to "track")
+        if (!skipItemFields) query["fields"] = ITEM_FIELDS
+        val page = JSONObject(call("GET", "/playlists/$playlistId/items", query).orEmpty())
+        val items = page.optJSONArray("items") ?: JSONArray()
+        if (!skipItemFields && items.length() > 0 &&
+            (0 until items.length()).none { items.optJSONObject(it)?.let { e -> e.has("item") || e.has("track") } == true }
+        ) {
+            // Every item came back without its song: Spotify didn't take the field list. Ask again without it.
+            DebugLog.e("Spotify ignored the short field list; loading full song details instead")
+            skipItemFields = true
+            return playlistPage(playlistId, offset)
+        }
+        val entries = mutableListOf<PlaylistEntry>()
+        for (i in 0 until items.length()) {
+            val entry = items.optJSONObject(i)
+            if (entry == null || entry.optBoolean("is_local")) continue
+            val obj = entry.optJSONObject("item") ?: entry.optJSONObject("track") ?: continue
+            val track = parseTrack(obj) ?: continue
+            val album = obj.optJSONObject("album")
+            entries += PlaylistEntry(
+                track = track,
+                position = offset + i,
+                addedAt = entry.str("added_at").orEmpty(),
+                album = album?.str("name").orEmpty(),
+                releaseDate = album?.str("release_date").orEmpty(),
+            )
+        }
+        return PlaylistPage(entries, items.length(), page.optInt("total"))
+    }
+
+    /** Every song in a playlist from [from] on, page by page, plus the playlist's size. */
+    suspend fun playlistEntries(
+        playlistId: String,
+        from: Int = 0,
+        onProgress: (loaded: Int, total: Int) -> Unit = { _, _ -> },
+    ): Pair<List<PlaylistEntry>, Int> {
         val result = mutableListOf<PlaylistEntry>()
-        var position = 0
-        var next: String? = "$API/playlists/$playlistId/items?limit=100&additional_types=track"
-        while (next != null) {
-            val page = JSONObject(call("GET", next).orEmpty())
-            val items = page.optJSONArray("items") ?: JSONArray()
-            // An empty page means there's nothing more, whatever "next" says. Stops an endless loop.
-            if (items.length() == 0) {
-                if (page.optInt("total") > position) {
-                    DebugLog.e("Playlist page came back empty at $position of ${page.optInt("total")}; stopping there")
-                }
+        var position = from
+        var total = 0
+        while (true) {
+            val page = playlistPage(playlistId, position)
+            total = page.total
+            // An empty page means there's nothing more, whatever the total says. Stops an endless loop.
+            if (page.itemCount == 0) {
+                if (total > position) DebugLog.e("Playlist page came back empty at $position of $total; stopping there")
+                total = position
                 break
             }
-            for (i in 0 until items.length()) {
-                val entry = items.optJSONObject(i)
-                val here = position++
-                if (entry == null || entry.optBoolean("is_local")) continue
-                val obj = entry.optJSONObject("item") ?: entry.optJSONObject("track") ?: continue
-                val track = parseTrack(obj) ?: continue
-                val album = obj.optJSONObject("album")
-                result += PlaylistEntry(
-                    track = track,
-                    position = here,
-                    addedAt = entry.str("added_at").orEmpty(),
-                    album = album?.str("name").orEmpty(),
-                    releaseDate = album?.str("release_date").orEmpty(),
-                )
-            }
-            onProgress(position, page.optInt("total"))
-            next = page.str("next")
+            result += page.entries
+            position += page.itemCount
+            onProgress(position - from, total - from)
+            if (position >= total) break
         }
-        DebugLog.i("Loaded $position playlist items, ${result.size} playable")
-        return result
+        DebugLog.i("Loaded ${position - from} playlist items from $from, ${result.size} playable")
+        return result to total
     }
 
     /** The playlist's current version tag. It changes whenever the playlist does. */
@@ -415,6 +448,9 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     companion object {
         private const val API = "https://api.spotify.com/v1"
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
+        /** Only the parts of each playlist item that parseTrack and the sort options use. */
+        private const val ITEM_FIELDS = "total,items(added_at,is_local," +
+            "item(id,uri,name,duration_ms,artists(name),album(name,release_date,images),images,show(name),linked_from(id,uri)))"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         @Volatile
