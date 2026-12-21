@@ -2,6 +2,11 @@
 
 package app.vibecheck.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,7 +27,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import app.vibecheck.R
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +51,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -256,11 +264,13 @@ private fun HomeScreen(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { AppTitle() }
-                IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
-                IconButton(onClick = vm::loadPlaylists) { Icon(Lucide.Reload, contentDescription = "Reload playlists") }
-                IconButton(onClick = vm::logOut) { Icon(Lucide.LogOut, contentDescription = "Log out") }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
+                    IconButton(onClick = vm::loadPlaylists) { Icon(Lucide.Reload, contentDescription = "Reload playlists") }
+                    IconButton(onClick = vm::logOut) { Icon(Lucide.LogOut, contentDescription = "Log out") }
+                }
+                AppTitle(height = 64.dp)
             }
         }
         vm.update?.let { info -> item { UpdateCard(info, vm) } }
@@ -308,26 +318,45 @@ internal fun ListenSettings(vm: MainViewModel) {
         Text("The + button adds", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(5, 10, 15, 20, 25).forEach { seconds ->
-                FilterChip(
-                    selected = vm.extraSeconds == seconds,
-                    onClick = { vm.updateExtraSeconds(seconds) },
-                    label = { Text("${seconds}s") },
-                )
+                ChoiceChip(selected = vm.extraSeconds == seconds, label = "${seconds}s", onClick = { vm.updateExtraSeconds(seconds) })
             }
         }
         Text("Start each song at", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0 to "Beginning", 25 to "25%", 50 to "Middle").forEach { (percent, label) ->
-                FilterChip(
-                    selected = vm.startPercent == percent,
-                    onClick = { vm.updateStartPercent(percent) },
-                    label = { Text(label) },
-                )
+                ChoiceChip(selected = vm.startPercent == percent, label = label, onClick = { vm.updateStartPercent(percent) })
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Show button labels", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Switch(checked = vm.showButtonLabels, onCheckedChange = vm::updateShowButtonLabels)
+        }
+    }
+}
+
+/** A choice in a row of options. The picked one fills with the accent's fade. */
+@Composable
+private fun ChoiceChip(selected: Boolean, label: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val accent = LocalAccent.current
+    val shape = RoundedCornerShape(8.dp)
+    val isSelected = selected
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = Color.Transparent,
+        border = if (selected) null else BorderStroke(1.dp, colors.outline),
+        modifier = Modifier
+            .then(if (selected) Modifier.background(accent.gradient, shape) else Modifier)
+            .semantics { this.selected = isSelected },
+    ) {
+        Box(Modifier.height(32.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) accent.onGradient else colors.onSurfaceVariant,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
         }
     }
 }
@@ -465,7 +494,13 @@ private fun PlaylistRow(playlist: Playlist, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(Lucide.Start, contentDescription = "Start", tint = MaterialTheme.colorScheme.primary)
+            val accent = LocalAccent.current
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(accent.gradient),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Lucide.Play, contentDescription = "Start", tint = accent.onGradient, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
@@ -500,14 +535,33 @@ internal fun AddToDialog(ui: SessionUi, vm: MainViewModel, onDismiss: () -> Unit
     )
 }
 
+/**
+ * The brand logo. [compact] shows the headphones monogram beside the name, for tight top bars;
+ * otherwise the full logo with "Discover your sound", [height] tall.
+ */
 @Composable
-internal fun AppTitle() {
-    Text(
-        "VibeCheck",
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-    )
+internal fun AppTitle(height: Dp = 64.dp, compact: Boolean = false) {
+    if (compact) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Image(
+                painterResource(R.drawable.brand_monogram),
+                contentDescription = null,
+                modifier = Modifier.height(32.dp),
+            )
+            Text(
+                "VibeCheck",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+    } else {
+        Image(
+            painterResource(R.drawable.brand_logo_lockup),
+            contentDescription = "VibeCheck. Discover your sound.",
+            modifier = Modifier.height(height),
+        )
+    }
 }
 
 /** Opens the share sheet with the debug log attached as a .txt file. */

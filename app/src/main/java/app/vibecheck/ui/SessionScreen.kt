@@ -2,6 +2,7 @@
 
 package app.vibecheck.ui
 
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -88,7 +89,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { AppTitle() }
+            Box(Modifier.weight(1f)) { AppTitle(compact = true) }
             IconButton(onClick = { showQuickSettings = true }) {
                 Icon(Lucide.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
             }
@@ -346,14 +347,14 @@ private fun RingTimer(ui: SessionUi, modifier: Modifier = Modifier) {
         else -> 0f
     }
     val progress by animateFloatAsState(fraction, label = "ring")
-    val ringColor = if (ui.kept) colors.secondary else colors.primary
+    val ringBrush = if (ui.kept) SolidColor(colors.secondary) else LocalAccent.current.gradient
     Box(modifier.size(84.dp).clip(CircleShape).background(colors.background), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(84.dp)) {
             val stroke = 7.dp.toPx()
             val inset = 5.dp.toPx() + stroke / 2
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             drawArc(colors.surfaceVariant, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            drawArc(ringColor, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(ringBrush, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when {
@@ -380,6 +381,7 @@ private fun RoundAction(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val accent = LocalAccent.current
     val big = size > 60.dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -389,10 +391,13 @@ private fun RoundAction(
             onClick = onClick,
             enabled = enabled,
             shape = CircleShape,
-            color = if (filled) colors.primary else colors.surfaceContainer,
-            contentColor = if (filled) colors.onPrimary else tint,
+            color = if (filled) Color.Transparent else colors.surfaceContainer,
+            contentColor = if (filled) accent.onGradient else tint,
             border = if (filled) null else BorderStroke(1.5.dp, colors.outline),
-            modifier = Modifier.size(size).graphicsLayer { alpha = if (enabled || filled) 1f else 0.55f },
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer { alpha = if (enabled || filled) 1f else 0.55f }
+                .then(if (filled) Modifier.background(accent.gradient, CircleShape) else Modifier),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = label, modifier = Modifier.size(if (big) 32.dp else 24.dp))
