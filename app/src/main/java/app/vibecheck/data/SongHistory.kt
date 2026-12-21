@@ -11,8 +11,8 @@ import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
 import androidx.room3.migration.Migration
 import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.async.executeSQL
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -91,7 +91,7 @@ abstract class HistoryDatabase : RoomDatabase() {
 /** Version 0.2.13 added the explicit mark. Songs already in History start without one. */
 private val addExplicit = object : Migration(1, 2) {
     override suspend fun migrate(connection: SQLiteConnection) {
-        connection.executeSQL("ALTER TABLE history ADD COLUMN explicit INTEGER")
+        connection.execSQL("ALTER TABLE history ADD COLUMN explicit INTEGER")
     }
 }
 
