@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -245,7 +244,7 @@ private fun Cover(item: HistoryItem) {
                 .align(Alignment.BottomEnd)
                 .offset(x = 4.dp, y = 4.dp)
                 .size(20.dp)
-                .background(BottomSheetDefaults.ContainerColor, CircleShape),
+                .background(colors.surfaceContainerLow, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
