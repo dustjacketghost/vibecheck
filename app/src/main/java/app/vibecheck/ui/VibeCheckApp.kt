@@ -398,10 +398,21 @@ internal fun ListenControls(vm: MainViewModel) {
             valueRange = 5f..60f,
             steps = 10,
         )
-        Text("The + button adds", style = MaterialTheme.typography.titleMedium)
+        Text("The short add-time button adds", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(5, 10, 15, 20, 25).forEach { seconds ->
                 ChoiceChip(selected = vm.extraSeconds == seconds, label = "${seconds}s", onClick = { vm.updateExtraSeconds(seconds) })
+            }
+        }
+        Text("The long add-time button adds", style = MaterialTheme.typography.titleMedium)
+        // Six chips can be wider than a small phone, so this row scrolls sideways if it has to.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0, 30, 40, 45, 50, 60).forEach { seconds ->
+                ChoiceChip(
+                    selected = vm.longExtraSeconds == seconds,
+                    label = if (seconds == 0) "Off" else "${seconds}s",
+                    onClick = { vm.updateLongExtraSeconds(seconds) },
+                )
             }
         }
         Text("Start each song at", style = MaterialTheme.typography.titleMedium)
