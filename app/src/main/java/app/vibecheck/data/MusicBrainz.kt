@@ -8,7 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
+import app.vibecheck.Http
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.IOException
@@ -34,7 +34,7 @@ object MusicBrainz {
     /** MusicBrainz asks every app to send a name and version. */
     private const val USER_AGENT = "AndroidGenreLookup/1.0"
 
-    private val http = OkHttpClient.Builder()
+    private val http = Http.shared.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)

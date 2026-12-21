@@ -2,7 +2,7 @@
 
 Speed-listen through a Spotify playlist. VibeCheck plays each song for a set number of seconds, then skips it, unless you decide to keep it.
 
-- **Pick a playlist**, then choose the order: playlist order, newest or oldest added, newest or oldest release, artist, title, album, shortest, longest or shuffle. You can also start partway through.
+- **Pick a playlist**, then choose the order: playlist order, newest or oldest added, newest or oldest release, artist, title, album, shortest, longest or shuffle.
 - **Clean up as you go (optional):** skipped songs are removed from the playlist, and kept songs move to a playlist you choose, such as a new "Keepers" playlist. A kept song is only removed once it's safely in the other playlist, and it isn't added twice if it's there already. If a song is in the playlist more than once, only the copy you heard goes. **Undo** puts the last song back where it was and plays it again. This works on playlists you own or collaborate on, and kept songs have to go somewhere other than the playlist you're listening to.
 - **Choose how long to listen** (5–60 seconds) and **where each song starts**: the beginning, 25% in, or the middle.
 - Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.** The next song waits behind it and shows right away; its countdown starts once Spotify is playing it.
@@ -11,7 +11,6 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Keep history:** in Settings, on the App tab, limit History by age, number of songs or size (1, 5 or 20 MB). The oldest songs drop off first, and it asks before removing any when you pick a new limit. Nothing changes in Spotify.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
 - **Keep** stops the countdown so the song plays through.
-- **Like** saves the song to your Liked Songs. **Add to…** adds it to any of your playlists. Both also keep the song.
 - **Skip now** moves on right away.
 - It keeps working with the screen off. On Android 13 and later, VibeCheck gets its own card in the media controls at the top of the notification shade and on the lock screen: album art, the countdown as the progress bar, a big **Pause** button, **Keep** on the left, **Skip** on the right, and **Stop** and **Undo** next to them. Spotify's own card stays too; swipe sideways between them. On older Android versions it's a notification with Keep, Pause and Skip buttons.
 - **Home-screen widget:** long-press your home screen, tap **Widgets** and add VibeCheck. During a session it shows the song, its album art, the countdown and Skip, Undo, Pause and Keep buttons, in the same order as the listening page. It has no background, so it sits right on your wallpaper. The rest of the time its **Listen** button opens VibeCheck and starts your default playlist.
@@ -85,16 +84,41 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 
 ```
 app/src/main/java/app/vibecheck/
-├── MainActivity.kt          Entry point and Spotify login redirect
-├── MainViewModel.kt         Screen state: login, playlists, settings
-├── data/Prefs.kt            Settings and tokens saved on the phone
-├── spotify/SpotifyAuth.kt   PKCE login
-├── spotify/SpotifyClient.kt Spotify Web API calls
-├── data/MusicBrainz.kt      Genres for Stats, from MusicBrainz
-├── session/SkipRunner.kt    The listen → decide → skip loop
-├── session/SessionService.kt Background service and notification buttons
-├── ui/SessionScreen.kt      The swipe card, ring timer and buttons
-└── ui/                      Other screens and the theme
+├── MainActivity.kt            Entry point and Spotify login redirect
+├── MainViewModel.kt           Screen state: login, playlists, settings
+├── data/Prefs.kt              Settings and tokens saved on the phone
+├── data/PlaylistCache.kt      Each playlist's songs, saved on the phone
+├── data/SongHistory.kt        History: every keep and skip
+├── data/ListenStats.kt        What Stats counts
+├── data/MusicBrainz.kt        Genres for Stats, from MusicBrainz
+├── spotify/SpotifyAuth.kt     PKCE login
+├── spotify/Spotify.kt         What a session asks of Spotify
+├── spotify/SpotifyClient.kt   Spotify Web API calls
+├── session/SkipRunner.kt      The listen → decide → skip loop
+├── session/PlaylistTidier.kt  Clean-up: moving and removing songs, and Undo
+├── session/PlaylistLoader.kt  Loading a playlist's songs, from the phone where possible
+├── session/SessionHost.kt     What a session needs from the phone (tests swap in a pretend one)
+├── session/SessionService.kt  Background service and notification buttons
+├── update/Updater.kt          Finding and installing new versions
+├── widget/VibeCheckWidget.kt  The home-screen widget
+├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
+└── ui/                        Other screens and the theme
+
+app/src/test/java/app/vibecheck/
+├── session/Pretend.kt         A pretend Spotify and phone for tests
+├── session/SessionTest.kt     Whole sessions: keep, skip, Undo, duplicates, timing
+├── session/PlaylistLoaderTest.kt
+└── data/PlaylistCacheTest.kt
+```
+
+### Automatic tests
+
+Every build on GitHub first runs the tests in `app/src/test`. They play whole sessions against a pretend Spotify and check what ends up in the playlists, in History and in the songs saved on the phone, including songs that are in a playlist twice, songs already in the kept-songs playlist, and Undo. If a test fails, nothing is built or released. Then Android's code checker (lint) runs, and its errors stop the build too.
+
+To run them yourself:
+
+```bash
+./gradlew testDebugUnitTest lintRelease
 ```
 
 Built with Kotlin, Jetpack Compose, OkHttp, Coil (for album art) and Room (for History and Stats).

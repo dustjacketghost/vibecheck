@@ -114,8 +114,8 @@ internal enum class StatKey(val tab: StatsTab, val label: String, val detail: St
 internal fun StatsScreen(vm: MainViewModel, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     var choosing by remember { mutableStateOf(false) }
-    val tab = StatsTab.fromName(vm.statsTab)
-    LaunchedEffect(Unit) { vm.loadStats() }
+    val tab = StatsTab.fromName(vm.stats.statsTab)
+    LaunchedEffect(Unit) { vm.stats.loadStats() }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -123,17 +123,17 @@ internal fun StatsScreen(vm: MainViewModel, onBack: () -> Unit) {
             Text("Stats", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = { choosing = true }) { Icon(Lucide.ChooseStats, contentDescription = "Choose which stats show") }
         }
-        StatsTabBar(tab) { vm.updateStatsTab(it.name) }
+        StatsTabBar(tab) { vm.stats.updateStatsTab(it.name) }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StatsPeriod.entries.forEach { p ->
-                ChoiceChip(selected = vm.statsPeriod == p, label = p.label, onClick = { vm.updateStatsPeriod(p) })
+                ChoiceChip(selected = vm.stats.statsPeriod == p, label = p.label, onClick = { vm.stats.updateStatsPeriod(p) })
             }
         }
-        val report = vm.statsReport
-        val shown = StatKey.entries.filter { it.name !in vm.hiddenStats }.toSet()
+        val report = vm.stats.statsReport
+        val shown = StatKey.entries.filter { it.name !in vm.stats.hiddenStats }.toSet()
         when {
             report == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             report.songs == 0 && report.listenedMs == 0L -> EmptyNote(
@@ -148,7 +148,7 @@ internal fun StatsScreen(vm: MainViewModel, onBack: () -> Unit) {
             ) {
                 when (tab) {
                     StatsTab.OVERVIEW -> overview(report, shown)
-                    StatsTab.MUSIC -> music(report, shown, vm.genreNote, vm.findingGenres)
+                    StatsTab.MUSIC -> music(report, shown, vm.stats.genreNote, vm.stats.findingGenres)
                     StatsTab.HABITS -> habits(report, shown)
                     StatsTab.PLAYLISTS -> playlists(report, shown)
                     StatsTab.STORY -> Unit
@@ -579,7 +579,7 @@ private fun ChooseStatsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                                 Text(key.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.width(12.dp))
-                            Switch(checked = key.name !in vm.hiddenStats, onCheckedChange = { vm.setStatShown(key.name, it) })
+                            Switch(checked = key.name !in vm.stats.hiddenStats, onCheckedChange = { vm.stats.setStatShown(key.name, it) })
                         }
                     }
                 }
@@ -587,7 +587,7 @@ private fun ChooseStatsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             item {
                 Column {
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                    Muted("Stats are kept on your phone, apart from History, and take about ${Formatter.formatShortFileSize(context, vm.statsBytes)}.")
+                    Muted("Stats are kept on your phone, apart from History, and take about ${Formatter.formatShortFileSize(context, vm.stats.statsBytes)}.")
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { confirmClear = true }) {
                         Icon(Lucide.ClearHistory, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -606,7 +606,7 @@ private fun ChooseStatsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    vm.clearStats()
+                    vm.stats.clearStats()
                 }) { Text("Clear") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },

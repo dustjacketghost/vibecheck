@@ -1,0 +1,344 @@
+package app.vibecheck.session
+
+import app.vibecheck.spotify.Playlist
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Whole listening sessions, run against a pretend Spotify: what ends up in the playlists, in
+ * History and in the copy saved on the phone after keeping, skipping and Undo.
+ *
+ * These use real time, because a session does: it waits for Spotify, counts down and retries.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SessionTest {
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val host = PretendHost()
+    private val spotify = host.spotify
+    private val source = Playlist("src", "spotify:playlist:src", "Source", trackCount = 4)
+    private val keepersList = Playlist("keep", "spotify:playlist:keep", "Keepers")
+
+    @BeforeTest fun setUp() {
+        Dispatchers.setMain(main)
+        Session.update { SessionUi(running = true) }
+    }
+
+    @AfterTest fun tearDown() {
+        Session.runner = null
+        Dispatchers.resetMain()
+        main.close()
+        host.folder.deleteRecursively()
+    }
+
+    // ---------- Helpers ----------
+
+    private fun songs(id: String): List<String> = spotify.playlists.getValue(id).toList()
+
+    private fun saved(id: String) = runBlocking { host.songs.load(id) ?: fail("There's no saved copy of $id") }
+
+    private fun savedPlaces(id: String) = saved(id).entries.map { it.track.uri to it.position }
+
+    private suspend fun eventually(what: String, timeoutMs: Long = 15_000, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (withContext(main) { check() }) return
+            delay(50)
+        }
+        fail("Timed out waiting for: $what\nSpotify calls: ${spotify.calls}\nScreen: ${Session.ui.value}")
+    }
+
+    /** Starts a session on [source]. With [keepers], clean-up is on. */
+    private fun CoroutineScope.start(keepers: Playlist?, listenMs: Long = 600_000): Pair<SkipRunner, Deferred<String>> {
+        Session.update { SessionUi(running = true) }
+        val runner = SkipRunner(host, SessionConfig(source, SortOrder.PLAYLIST, keepers), listenMs, 0)
+        Session.runner = runner
+        return runner to async(main) { runner.run() }
+    }
+
+    private suspend fun playing(name: String) =
+        eventually("song $name to play") { Session.ui.value.track?.uri == song(name) && !Session.ui.value.starting }
+
+    private suspend fun cleanUpDone() = eventually("clean-up to finish") { !TidyQueue.busy }
+
+    private suspend fun stop(runner: SkipRunner, result: Deferred<String>) {
+        runner.send(Command.Stop)
+        assertEquals("Session stopped.", result.await())
+    }
+
+    // ---------- A song that's in the playlist more than once ----------
+
+    @Test fun skippingOneCopyLeavesTheOtherInItsPlace() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("a"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("a"), song("c")), songs("src"))
+        assertEquals(0, host.history.items.values.single().position)
+        // The copy saved on the phone matches Spotify.
+        assertEquals(listOf(song("b") to 0, song("a") to 1, song("c") to 2), savedPlaces("src"))
+        assertEquals(spotify.version("src"), saved("src").snapshot)
+        assertEquals(3, saved("src").total)
+
+        runner.send(Command.Undo)
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("a"), song("c")), songs("src"), "Undo puts the first copy back")
+        assertTrue(host.history.items.isEmpty())
+        stop(runner, result)
+    }
+
+    @Test fun skippingALaterCopyLeavesTheEarlierOnes() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("a"), song("a"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow) // the copy in first place
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("a"), song("a"), song("c")), songs("src"))
+        runner.send(Command.SkipNow) // b
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("a"), song("c")), songs("src"))
+        runner.send(Command.SkipNow) // the copy that was in third place
+        eventually("the third skip to be cleaned up") { host.history.items.size == 3 && !TidyQueue.busy }
+        assertEquals(listOf(song("a"), song("c")), songs("src"))
+        assertEquals(listOf(song("a") to 0, song("c") to 1), savedPlaces("src"))
+        assertEquals(spotify.version("src"), saved("src").snapshot)
+        stop(runner, result)
+    }
+
+    @Test fun ifSpotifyTakesOutOnlyOneCopyNothingIsAddedBack() = runBlocking {
+        spotify.removeEveryCopy = false
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("a"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("a"), song("c")), songs("src"))
+        assertEquals(0, spotify.calls.count { it == "addToPlaylist" })
+        stop(runner, result)
+    }
+
+    @Test fun aCopyThatCantBePutBackIsListedInHistory() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("a"), song("c"))
+        spotify.failNext["addToPlaylist"] = 1
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("c")), songs("src"))
+        val lost = host.history.items.values.filter { it.removed && it.position == 1 }
+        assertEquals(1, lost.size, "the lost copy is in History with its place: ${host.history.items.values}")
+        assertTrue(Session.ui.value.lastAction.orEmpty().contains("History"))
+        assertEquals(listOf(song("b") to 0, song("c") to 1), savedPlaces("src"))
+        stop(runner, result)
+    }
+
+    // ---------- Kept songs ----------
+
+    @Test fun keepingASongAlreadyInTheKeptPlaylistAddsNothingAndUndoLeavesItThere() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.playlists["keep"] = mutableListOf(song("x"), song("a"))
+        val (runner, result) = start(keepersList)
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("x"), song("a")), songs("keep"), "no second copy")
+        assertEquals(listOf(song("b")), songs("src"))
+        assertEquals(false, host.history.items.values.single().keepAdded)
+        runner.send(Command.Undo)
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("x"), song("a")), songs("keep"), "the copy that was there before stays")
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun keepingMovesTheSongAndUndoMovesItBack() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.playlists["keep"] = mutableListOf(song("x"))
+        val (runner, result) = start(keepersList)
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("x"), song("a")), songs("keep"))
+        assertEquals(listOf(song("b"), song("c")), songs("src"))
+        assertEquals(true, host.history.items.values.single().keepAdded)
+        runner.send(Command.Undo)
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("x")), songs("keep"))
+        assertEquals(listOf(song("a"), song("b"), song("c")), songs("src"))
+        // Kept again, it's added again: the session knows it took the song back out.
+        runner.send(Command.Keep)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("x"), song("a")), songs("keep"))
+        stop(runner, result)
+    }
+
+    @Test fun keepingToLikedSongsSavesItAndUndoTakesItBack() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); cleanUpDone()
+        assertEquals(setOf(song("a")), spotify.library.toSet())
+        assertEquals(listOf(song("b")), songs("src"))
+        runner.send(Command.Undo)
+        playing("a"); cleanUpDone()
+        assertTrue(spotify.library.isEmpty())
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun aSongAlreadyLikedStaysLikedAfterUndo() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.library += song("a")
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); cleanUpDone()
+        runner.send(Command.Undo)
+        playing("a"); cleanUpDone()
+        assertEquals(setOf(song("a")), spotify.library.toSet())
+        stop(runner, result)
+    }
+
+    @Test fun aSongTakenOutOfTheKeptPlaylistElsewhereIsAddedAgain() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.playlists["keep"] = mutableListOf(song("x"), song("b"))
+        val (runner, result) = start(keepersList)
+        playing("a"); runner.send(Command.Keep) // reads the kept playlist: x, b
+        playing("b"); cleanUpDone()
+        spotify.changeBehindTheScenes("keep") { it.remove(song("b")) }
+        runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("x"), song("a"), song("b")), songs("keep"), "b isn't lost")
+        assertEquals(listOf(song("c")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun keptSongsCantGoToThePlaylistBeingPlayed() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (_, result) = start(source)
+        assertTrue(result.await().startsWith("Kept songs can't move to the playlist"))
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+    }
+
+    // ---------- Clean-up off ----------
+
+    @Test fun withCleanUpOffNoPlaylistChanges() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); runner.send(Command.SkipNow)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c")), songs("src"))
+        assertTrue(spotify.library.isEmpty())
+        assertEquals(0, spotify.calls.count { it == "removeFromPlaylist" || it == "addToPlaylist" || it == "saveToLibrary" })
+        // Both still go in History, as not taken out.
+        assertEquals(listOf(false, false), host.history.items.values.map { it.removed })
+        stop(runner, result)
+    }
+
+    // ---------- The copy saved on the phone ----------
+
+    @Test fun removalsAreNotedWithoutWritingEverySongAgain() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        val before = host.savedSongsFile("src.json").readText()
+        runner.send(Command.SkipNow); playing("b"); cleanUpDone()
+        runner.send(Command.Keep); playing("c"); cleanUpDone()
+        assertEquals(before, host.savedSongsFile("src.json").readText(), "the saved songs weren't written again")
+        assertTrue(host.savedSongsFile("src.removed.json").exists(), "the removals are in their own small file")
+        stop(runner, result)
+
+        // The next time the songs are read, the removals are folded in.
+        assertEquals(listOf(song("c") to 0, song("d") to 1), savedPlaces("src"))
+        assertEquals(spotify.version("src"), saved("src").snapshot)
+        assertEquals(2, saved("src").total)
+        assertFalse(host.savedSongsFile("src.removed.json").exists())
+        assertNotEquals(before, host.savedSongsFile("src.json").readText())
+
+        // A second session starts from that copy, without loading the songs from Spotify.
+        spotify.calls.clear()
+        val (runner2, result2) = start(Playlist.LikedSongs)
+        playing("c")
+        assertEquals(0, spotify.calls.count { it == "playlistPage" }, "calls: ${spotify.calls}")
+        runner2.send(Command.SkipNow); playing("d"); cleanUpDone()
+        assertEquals(listOf(song("d") to 0), savedPlaces("src"))
+        stop(runner2, result2)
+    }
+
+    @Test fun undoIsNotedInTheSavedCopyToo() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        runner.send(Command.Undo); playing("a"); cleanUpDone()
+        stop(runner, result)
+        assertEquals(listOf(song("a") to 0, song("b") to 1, song("c") to 2), savedPlaces("src"))
+        assertEquals(spotify.version("src"), saved("src").snapshot)
+        assertEquals(3, saved("src").total)
+    }
+
+    // ---------- Timing ----------
+
+    @Test fun aSongIsSkippedWhenItsTimeRunsOut() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(Playlist.LikedSongs, listenMs = 2_000)
+        playing("a")
+        playing("b")
+        cleanUpDone()
+        assertEquals(listOf(song("b")), songs("src"), "the song that timed out was taken out")
+        runner.send(Command.Keep)
+        assertEquals("That's every song. You kept 1.", result.await())
+    }
+
+    @Test fun aFailedPlayRequestIsTriedAgain() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b")
+        spotify.failNext["playTracks"] = 1
+        runner.send(Command.Undo)
+        // The first try fails. The session carries on and asks again by itself.
+        eventually("the song to play again", timeoutMs = 30_000) {
+            Session.ui.value.track?.uri == song("a") && !Session.ui.value.starting && spotify.calls.count { it == "playTracks" } >= 3
+        }
+        assertFalse(result.isCompleted, "the session is still running")
+        stop(runner, result)
+    }
+
+    @Test fun aSongPlayingIsCheckedOnRarelyButItsEndIsCaughtQuickly() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.Keep)
+        delay(1_000)
+        val checksBefore = spotify.playbackChecks
+        delay(10_500)
+        val checks = spotify.playbackChecks - checksBefore
+        assertTrue(checks in 1..3, "Spotify was checked $checks times in 10 seconds")
+
+        // Two seconds from the end: the next check comes just after the end, not ten seconds later.
+        spotify.progressMs = 198_000
+        val seen = spotify.playbackChecks
+        eventually("the next check") { spotify.playbackChecks > seen }
+        delay(2_000)
+        spotify.songEnds()
+        val ended = System.currentTimeMillis()
+        eventually("the next song to show", timeoutMs = 8_000) { Session.ui.value.track?.uri == song("b") }
+        assertTrue(System.currentTimeMillis() - ended < 5_000, "took ${System.currentTimeMillis() - ended} ms")
+        // The song's artists go to Stats, for its genres.
+        assertEquals(listOf("artist-a"), host.stats.lastArtistIds)
+        stop(runner, result)
+    }
+}

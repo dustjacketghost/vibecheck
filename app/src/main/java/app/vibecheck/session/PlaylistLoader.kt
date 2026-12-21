@@ -5,7 +5,7 @@ import app.vibecheck.data.PlaylistCache
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
-import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.spotify.Spotify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
  * Gets a playlist's songs: the copy saved on the phone if the playlist hasn't changed since, just
  * the new songs if it has only grown, and otherwise everything from Spotify, saved for next time.
  */
-internal class PlaylistLoader(private val client: SpotifyClient, private val cache: PlaylistCache) {
+internal class PlaylistLoader(private val client: Spotify, private val cache: PlaylistCache) {
 
     /**
      * A playlist's songs in playlist order, the version tag they match and how many items the
@@ -124,7 +124,7 @@ internal class PlaylistLoader(private val client: SpotifyClient, private val cac
  * there", and songs are added without checking, which at worst leaves a song in twice.
  */
 internal class PlaylistContents(
-    private val client: SpotifyClient,
+    private val client: Spotify,
     private val loader: PlaylistLoader,
     private val playlist: Playlist,
 ) {
@@ -138,10 +138,18 @@ internal class PlaylistContents(
         val place = places()?.get(uri) ?: return false
         // The list may be a little out of date, and wrongly skipping a keep would lose the song.
         // So a yes only counts once Spotify confirms the song still sits in that place.
-        val still = quietly { client.playlistPage(playlist.id, place, limit = 1).entries.any { it.track.uri == uri } } == true
+        if (sitsAt(uri, place)) return true
+        // It doesn't, so the playlist was changed somewhere else and places have moved. The list
+        // is loaded again and the song looked for once more.
+        places = null
+        val placeNow = places()?.get(uri) ?: return false
+        val still = sitsAt(uri, placeNow)
         if (!still) places?.remove(uri)
         return still
     }
+
+    private suspend fun sitsAt(uri: String, place: Int): Boolean =
+        quietly { client.playlistPage(playlist.id, place, limit = 1).entries.any { it.track.uri == uri } } == true
 
     /** Call after adding [uri] to the end of the playlist. */
     fun added(uri: String) {
@@ -185,7 +193,7 @@ internal class PlaylistContents(
 }
 
 /** Runs [block], giving null if it fails for any reason but a lost login. */
-private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+internal suspend fun <T> quietly(block: suspend () -> T): T? = try {
     block()
 } catch (e: CancellationException) {
     throw e

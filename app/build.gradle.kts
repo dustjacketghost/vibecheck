@@ -21,7 +21,7 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.24"
+        versionName = "0.2.25"
     }
 
     signingConfigs {
@@ -53,7 +53,14 @@ android {
     }
 
     lint {
+        // The build check runs lint as its own step, so it isn't run a second time while building.
         checkReleaseBuilds = false
+    }
+
+    testOptions {
+        // The tests run on a computer, where Android itself is only a shell. This makes its
+        // calls (such as writing to the system log) do nothing instead of failing.
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -67,7 +74,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     // The media session behind VibeCheck's card in the notification shade's media controls
@@ -83,4 +89,11 @@ dependencies {
     ksp("androidx.room3:room3-compiler:3.0.3")
     // Lets Room use the database built into Android.
     implementation("androidx.sqlite:sqlite-framework:2.7.1")
+
+    // The automatic tests, which run sessions against a pretend Spotify (app/src/test).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.5.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    // Android's own JSON reader is only a shell on a computer, so the tests bring a working one.
+    testImplementation("org.json:json:20250517")
 }

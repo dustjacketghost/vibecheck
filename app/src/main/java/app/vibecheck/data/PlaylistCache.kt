@@ -20,8 +20,8 @@ import java.io.File
  * a song out. Those removals go in a small file beside it ([saveRemovals]), and the two are
  * folded together the next time the copy is read.
  */
-class PlaylistCache(context: Context) {
-    private val dir = File(context.applicationContext.filesDir, "playlist-cache")
+class PlaylistCache(private val dir: File) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "playlist-cache"))
 
     /**
      * A saved copy: the songs, the version tag they match, and how many items the playlist

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,8 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -415,9 +412,9 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
 private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> Unit) {
     val context = LocalContext.current
     var confirmLogOut by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.loadHistoryStats() }
+    LaunchedEffect(Unit) { vm.historyPage.loadHistoryStats() }
     // "Checked just now" shouldn't still be there the next time this tab opens.
-    DisposableEffect(Unit) { onDispose { vm.clearUpdateCheck() } }
+    DisposableEffect(Unit) { onDispose { vm.updates.clearUpdateCheck() } }
     TabColumn {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Card(
@@ -488,11 +485,11 @@ private fun HistoryLimits(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PendingLimits?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
-    fun choose(days: Int = vm.historyMaxDays, songs: Int = vm.historyMaxSongs, mb: Int = vm.historyMaxMb) {
+    fun choose(days: Int = vm.historyPage.historyMaxDays, songs: Int = vm.historyPage.historyMaxSongs, mb: Int = vm.historyPage.historyMaxMb) {
         scope.launch {
             // Null means History couldn't be read. The limit then stays as it is, and a message says why.
-            val dropped = vm.songsPastLimits(days, songs, mb) ?: return@launch
-            if (dropped > 0) pending = PendingLimits(days, songs, mb, dropped) else vm.updateHistoryLimits(days, songs, mb)
+            val dropped = vm.historyPage.songsPastLimits(days, songs, mb) ?: return@launch
+            if (dropped > 0) pending = PendingLimits(days, songs, mb, dropped) else vm.historyPage.updateHistoryLimits(days, songs, mb)
         }
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -502,10 +499,10 @@ private fun HistoryLimits(vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        LimitMenu("For", historyDayChoices, vm.historyMaxDays) { choose(days = it) }
-        LimitMenu("Up to", historySongChoices, vm.historyMaxSongs) { choose(songs = it) }
-        LimitMenu("Size", historySizeChoices, vm.historyMaxMb, historySizeSongs) { choose(mb = it) }
-        vm.historyStats?.let { stats ->
+        LimitMenu("For", historyDayChoices, vm.historyPage.historyMaxDays) { choose(days = it) }
+        LimitMenu("Up to", historySongChoices, vm.historyPage.historyMaxSongs) { choose(songs = it) }
+        LimitMenu("Size", historySizeChoices, vm.historyPage.historyMaxMb, historySizeSongs) { choose(mb = it) }
+        vm.historyPage.historyStats?.let { stats ->
             val songs = if (stats.songs == 1) "1 song" else "%,d songs".format(stats.songs)
             Text(
                 "$songs saved, about ${Formatter.formatShortFileSize(context, stats.bytes)} on your phone. Album covers aren't counted; they clear themselves.",
@@ -513,7 +510,7 @@ private fun HistoryLimits(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        OutlinedButton(onClick = { confirmClear = true }, enabled = (vm.historyStats?.songs ?: 0) > 0) {
+        OutlinedButton(onClick = { confirmClear = true }, enabled = (vm.historyPage.historyStats?.songs ?: 0) > 0) {
             Icon(Lucide.ClearHistory, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Clear history")
@@ -532,7 +529,7 @@ private fun HistoryLimits(vm: MainViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     pending = null
-                    vm.updateHistoryLimits(new.days, new.songs, new.mb)
+                    vm.historyPage.updateHistoryLimits(new.days, new.songs, new.mb)
                 }) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
@@ -546,7 +543,7 @@ private fun HistoryLimits(vm: MainViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    vm.clearHistory()
+                    vm.historyPage.clearHistory()
                 }) { Text("Clear") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },

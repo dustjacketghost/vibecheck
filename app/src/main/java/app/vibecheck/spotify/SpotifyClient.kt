@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import app.vibecheck.Http
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -22,78 +22,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.concurrent.TimeUnit
 
-class NotLoggedInException : Exception("Please connect Spotify again.")
-
-class SpotifyException(
-    val status: Int,
-    val reason: String?,
-    message: String,
-    /** How long Spotify asked to be left alone, when it's limiting requests. */
-    val retryAfterSeconds: Long? = null,
-) : Exception(message)
-
-data class Playlist(
-    val id: String,
-    val uri: String,
-    val name: String,
-    val ownerId: String = "",
-    val ownerName: String = "",
-    val collaborative: Boolean = false,
-    val trackCount: Int = 0,
-) {
-    /** True for the Liked Songs stand-in, which is saved to with the library calls, not playlist calls. */
-    val isLikedSongs: Boolean get() = id == LIKED_SONGS_ID
-
-    companion object {
-        const val LIKED_SONGS_ID = "liked-songs"
-        /** Liked Songs isn't a real playlist in the Web API, so VibeCheck uses this stand-in for it. */
-        val LikedSongs = Playlist(id = LIKED_SONGS_ID, uri = "spotify:collection:tracks", name = "Liked Songs")
-    }
-}
-
-data class Track(
-    val id: String,
-    val uri: String,
-    val name: String,
-    val artists: String,
-    val durationMs: Long,
-    /** Album art (or podcast art), largest size first. Null if Spotify has none. */
-    val imageUrl: String? = null,
-    /** True if Spotify marks the song explicit. Null when that isn't known, as in songs saved before version 0.2.13. */
-    val explicit: Boolean? = null,
-    /** Spotify's ids for the artists. Empty when that isn't known, as in songs loaded from the saved playlist. */
-    val artistIds: List<String> = emptyList(),
-)
-
-/** One song in a playlist, with what VibeCheck can sort by. */
-data class PlaylistEntry(
-    val track: Track,
-    /** Where it sits in the playlist, counting every item (0 = first). */
-    val position: Int,
-    val addedAt: String,
-    val album: String,
-    val releaseDate: String,
-)
-
-data class Device(
-    val id: String,
-    val name: String,
-    val type: String,
-    val isActive: Boolean,
-    val isRestricted: Boolean,
-)
-
-data class PlaybackState(
-    val isPlaying: Boolean,
-    val progressMs: Long,
-    val track: Track?,
-    val contextUri: String?,
-)
-
 /** A small Spotify Web API client. One shared instance, so token refreshes never overlap. */
-class SpotifyClient private constructor(private val prefs: Prefs) {
+class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
 
-    private val http = OkHttpClient.Builder()
+    private val http = Http.shared.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         // A whole request, start to finish, so a stalled connection can't hang a session.
@@ -197,15 +129,6 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return result
     }
 
-    /**
-     * One page of a playlist: its playable songs (local files and unavailable songs are left out),
-     * how many items the page held, and the playlist's size.
-     */
-    class PlaylistPage(val entries: List<PlaylistEntry>, val itemCount: Int, val total: Int)
-
-    /** A playlist's version tag and how many items it holds. [total] is null if Spotify didn't say. */
-    class PlaylistVersion(val snapshot: String, val total: Int?)
-
     /** Set once Spotify ignores the short field list, so later pages ask for everything. */
     @Volatile
     private var skipItemFields = false
@@ -214,7 +137,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
      * The items of a playlist from [offset], at most [limit] (100 is the most Spotify gives). Asks
      * Spotify for only the details VibeCheck uses, which makes a long playlist load much faster.
      */
-    suspend fun playlistPage(playlistId: String, offset: Int, limit: Int = 100): PlaylistPage {
+    override suspend fun playlistPage(playlistId: String, offset: Int, limit: Int): PlaylistPage {
         val query = mutableMapOf("limit" to limit.toString(), "offset" to offset.toString(), "additional_types" to "track")
         if (!skipItemFields) query["fields"] = ITEM_FIELDS
         val text = call("GET", "/playlists/$playlistId/items", query).orEmpty()
@@ -256,38 +179,11 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return PlaylistPage(entries, items.length(), page.optInt("total"))
     }
 
-    /** Every song in a playlist from [from] on, page by page, plus the playlist's size. */
-    suspend fun playlistEntries(
-        playlistId: String,
-        from: Int = 0,
-        onProgress: (loaded: Int, total: Int) -> Unit = { _, _ -> },
-    ): Pair<List<PlaylistEntry>, Int> {
-        val result = mutableListOf<PlaylistEntry>()
-        var position = from
-        var total = 0
-        while (true) {
-            val page = playlistPage(playlistId, position)
-            total = page.total
-            // An empty page means there's nothing more, whatever the total says. Stops an endless loop.
-            if (page.itemCount == 0) {
-                if (total > position) DebugLog.e("Playlist page came back empty at $position of $total; stopping there")
-                total = position
-                break
-            }
-            result += page.entries
-            position += page.itemCount
-            onProgress(position - from, total - from)
-            if (position >= total) break
-        }
-        DebugLog.i("Loaded ${position - from} playlist items from $from, ${result.size} playable")
-        return result to total
-    }
-
     /**
      * The playlist's current version tag, which changes whenever the playlist does, and its size,
      * in one request. Null if Spotify sent no version tag.
      */
-    suspend fun playlistVersion(playlistId: String): PlaylistVersion? {
+    override suspend fun playlistVersion(playlistId: String): PlaylistVersion? {
         val json = JSONObject(call("GET", "/playlists/$playlistId", mapOf("fields" to "snapshot_id,items(total)")).orEmpty())
         val snapshot = json.str("snapshot_id") ?: return null
         val items = json.optJSONObject("items")
@@ -298,7 +194,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
      * Adds a song to a playlist, at [position] if given, otherwise at the end.
      * Returns the playlist's new version tag, if Spotify sent one.
      */
-    suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int? = null): String? {
+    override suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int?): String? {
         val body = JSONObject().put("uris", JSONArray().put(trackUri))
         if (position != null) body.put("position", position)
         return snapshotOf(call("POST", "/playlists/$playlistId/items", body = body))
@@ -308,7 +204,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
      * Removes a song from a playlist. Only works on playlists you own or collaborate on.
      * Returns the playlist's new version tag, if Spotify sent one.
      */
-    suspend fun removeFromPlaylist(playlistId: String, trackUri: String): String? {
+    override suspend fun removeFromPlaylist(playlistId: String, trackUri: String): String? {
         val body = JSONObject().put("items", JSONArray().put(JSONObject().put("uri", trackUri)))
         return snapshotOf(call("DELETE", "/playlists/$playlistId/items", body = body))
     }
@@ -327,16 +223,16 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     }
 
     /** Saves to Liked Songs. */
-    suspend fun saveToLibrary(trackUri: String) {
+    override suspend fun saveToLibrary(trackUri: String) {
         call("PUT", "/me/library", mapOf("uris" to trackUri))
     }
 
     /** Takes a song out of Liked Songs. */
-    suspend fun removeFromLibrary(trackUri: String) {
+    override suspend fun removeFromLibrary(trackUri: String) {
         call("DELETE", "/me/library", mapOf("uris" to trackUri))
     }
 
-    suspend fun isInLibrary(trackUri: String): Boolean =
+    override suspend fun isInLibrary(trackUri: String): Boolean =
         JSONArray(call("GET", "/me/library/contains", mapOf("uris" to trackUri)).orEmpty()).optBoolean(0)
 
     /** Whether Spotify marks each song explicit, by song id. Songs Spotify doesn't return are left out. */
@@ -413,7 +309,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
 
     // ---------- Playback (needs Spotify Premium) ----------
 
-    suspend fun devices(): List<Device> {
+    override suspend fun devices(): List<Device> {
         val list = JSONObject(call("GET", "/me/player/devices").orEmpty()).optJSONArray("devices") ?: return emptyList()
         return (0 until list.length()).mapNotNull { i ->
             val d = list.optJSONObject(i) ?: return@mapNotNull null
@@ -423,13 +319,13 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     }
 
     /** Makes [deviceId] the device Spotify plays on. Wakes up a phone that's been sitting idle. */
-    suspend fun transferPlayback(deviceId: String) {
+    override suspend fun transferPlayback(deviceId: String) {
         val body = JSONObject().put("device_ids", JSONArray().put(deviceId)).put("play", false)
         call("PUT", "/me/player", body = body)
     }
 
     /** Plays these songs in this order. */
-    suspend fun playTracks(deviceId: String, trackUris: List<String>) {
+    override suspend fun playTracks(deviceId: String, trackUris: List<String>) {
         val body = JSONObject()
             .put("uris", JSONArray(trackUris))
             .put("position_ms", 0)
@@ -437,24 +333,24 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     }
 
     /** Carries on playing whatever is paused on [deviceId]. */
-    suspend fun resume(deviceId: String) {
+    override suspend fun resume(deviceId: String) {
         call("PUT", "/me/player/play", mapOf("device_id" to deviceId))
     }
 
-    suspend fun pause() {
+    override suspend fun pause() {
         call("PUT", "/me/player/pause")
     }
 
-    suspend fun seek(positionMs: Long) {
+    override suspend fun seek(positionMs: Long) {
         call("PUT", "/me/player/seek", mapOf("position_ms" to positionMs.toString()))
     }
 
-    suspend fun next() {
+    override suspend fun next() {
         call("POST", "/me/player/next")
     }
 
     /** Returns null when nothing is playing anywhere. */
-    suspend fun playback(): PlaybackState? {
+    override suspend fun playback(): PlaybackState? {
         // With a market, Spotify says which playlist song it swapped a regional copy in for
         // (linked_from). Without one, the swapped-in copy looks like a different song.
         val text = call("GET", "/me/player", mapOf("market" to "from_token"))

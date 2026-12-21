@@ -9,7 +9,7 @@ import app.vibecheck.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import app.vibecheck.Http
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,7 +74,7 @@ object Updater {
     val versionName: String get() = BuildConfig.VERSION_NAME
     val currentVersion: String get() = "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
 
-    private val http = OkHttpClient.Builder()
+    private val http = Http.shared.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
@@ -197,9 +197,6 @@ object Updater {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            }
         }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->

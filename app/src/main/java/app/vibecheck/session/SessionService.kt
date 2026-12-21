@@ -68,7 +68,7 @@ class SessionService : Service() {
             Session.ui
                 .map {
                     listOf(
-                        it.running, it.track?.id, it.secondsLeft, it.kept, it.liked, it.paused, it.status,
+                        it.running, it.track?.id, it.secondsLeft, it.kept, it.paused, it.status,
                         it.listenSeconds, it.undoLabel, it.playlist?.name,
                     )
                 }
@@ -118,8 +118,7 @@ class SessionService : Service() {
         acquireWakeLock()
 
         val runner = SkipRunner(
-            context = applicationContext,
-            client = SpotifyClient.get(this),
+            host = PhoneSessionHost(this),
             config = config,
             listenMs = prefs.listenSeconds * 1000L,
             startPercent = prefs.startPercent,
@@ -234,14 +233,7 @@ class SessionService : Service() {
     private fun buildNotification(ui: SessionUi): Notification {
         val track = ui.track
         val title = track?.name ?: ui.playlist?.name ?: getString(R.string.app_name)
-        val text = when {
-            track == null -> ui.status.ifBlank { "Getting ready…" }
-            ui.kept -> "Kept ✓ · ${track.artists}"
-            ui.paused -> "Paused · ${track.artists}"
-            ui.secondsLeft != null -> "Skipping in ${ui.secondsLeft}s · ${track.artists}"
-            ui.status.isNotBlank() -> ui.status
-            else -> track.artists
-        }
+        val text = ui.subtitle(withPaused = true, withCountdown = true)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)

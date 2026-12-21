@@ -77,7 +77,7 @@ internal fun UpdateBar(info: UpdateInfo, vm: MainViewModel, listening: Boolean) 
             UpdateText(info, vm, listening, open, Modifier.weight(1f))
             UpdateAction(vm, listening)
         }
-        vm.updateProgress?.let { FadeProgress(it, Modifier.padding(top = 12.dp)) }
+        vm.updates.updateProgress?.let { FadeProgress(it, Modifier.padding(top = 12.dp)) }
         if (open) WhatsNew(info, Modifier.padding(top = 12.dp))
     }
 }
@@ -89,7 +89,7 @@ internal fun UpdateBar(info: UpdateInfo, vm: MainViewModel, listening: Boolean) 
 @Composable
 internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val info = vm.update
+    val info = vm.updates.update
     var open by rememberSaveable(info?.build) { mutableStateOf(false) }
     val version = "Version ${Updater.currentVersion}"
     Column(
@@ -97,7 +97,7 @@ internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
             .fillMaxWidth()
             .then(
                 if (info != null) Modifier.whatsNewToggle(info, open) { open = !open }
-                else Modifier.clickable(enabled = !vm.checkingForUpdate) { vm.checkForUpdate(force = true) }
+                else Modifier.clickable(enabled = !vm.updates.checkingForUpdate) { vm.updates.checkForUpdate(force = true) }
             )
             .animateContentSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -108,9 +108,9 @@ internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when {
-                info == null && vm.checkingForUpdate ->
+                info == null && vm.updates.checkingForUpdate ->
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                info == null && vm.updateCheck == UpdateCheck.UP_TO_DATE ->
+                info == null && vm.updates.updateCheck == UpdateCheck.UP_TO_DATE ->
                     Icon(Lucide.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
                 else -> Icon(Lucide.Update, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
             }
@@ -119,15 +119,15 @@ internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
                 UpdateAction(vm, listening)
             } else {
                 val (title, detail) = when {
-                    vm.checkingForUpdate -> "Checking…" to version
-                    vm.updateCheck == UpdateCheck.UP_TO_DATE -> "Up to date" to "Version ${Updater.versionName} · Checked just now"
-                    vm.updateCheck == UpdateCheck.FAILED -> "Couldn't check" to "${vm.updateCheckProblem} Tap to try again."
+                    vm.updates.checkingForUpdate -> "Checking…" to version
+                    vm.updates.updateCheck == UpdateCheck.UP_TO_DATE -> "Up to date" to "Version ${Updater.versionName} · Checked just now"
+                    vm.updates.updateCheck == UpdateCheck.FAILED -> "Couldn't check" to "${vm.updates.updateCheckProblem} Tap to try again."
                     else -> "Check for updates" to version
                 }
                 TitleAndDetail(title, detail, Modifier.weight(1f))
             }
         }
-        vm.updateProgress?.let { FadeProgress(it, Modifier.padding(start = 36.dp, top = 10.dp)) }
+        vm.updates.updateProgress?.let { FadeProgress(it, Modifier.padding(start = 36.dp, top = 10.dp)) }
         if (info != null && open) WhatsNew(info, Modifier.padding(top = 12.dp))
     }
 }
@@ -141,8 +141,8 @@ private fun Modifier.whatsNewToggle(info: UpdateInfo, open: Boolean, onToggle: (
 private fun UpdateText(info: UpdateInfo, vm: MainViewModel, listening: Boolean, open: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val size = if (info.bytes > 0) Formatter.formatShortFileSize(context, info.bytes) else null
-    val progress = vm.updateProgress
-    val problem = vm.updateProblem
+    val progress = vm.updates.updateProgress
+    val problem = vm.updates.updateProblem
     val youHave = listOfNotNull("You have ${Updater.versionName}", size).joinToString(" · ")
     val (title, detail) = when {
         progress != null && progress >= 1f -> "Installing ${info.version}" to "Android may ask you to confirm"
@@ -177,11 +177,11 @@ private fun UpdateAction(vm: MainViewModel, listening: Boolean) {
     val accent = LocalAccent.current
     var askForPermission by remember { mutableStateOf(false) }
     val start: () -> Unit = {
-        if (context.packageManager.canRequestPackageInstalls()) vm.installUpdate(context) else askForPermission = true
+        if (context.packageManager.canRequestPackageInstalls()) vm.updates.installUpdate(context) else askForPermission = true
     }
     when {
-        listening || vm.updateProgress != null -> Unit
-        vm.updateProblem != null -> TextButton(onClick = start) { Text("Try again") }
+        listening || vm.updates.updateProgress != null -> Unit
+        vm.updates.updateProblem != null -> TextButton(onClick = start) { Text("Try again") }
         else -> Box(
             Modifier
                 .heightIn(min = 48.dp)

@@ -13,6 +13,7 @@ import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.spotify.TRACK_URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -145,13 +146,12 @@ abstract class StatsDatabase : RoomDatabase() {
  * History's limits and Clear history don't touch it. The first time it opens, the songs already
  * in History are copied in, so keep rates and top artists have something to show from day one.
  */
-object ListenStats {
+object ListenStats : StatsLog {
     @Volatile
     private var appContext: Context? = null
     @Volatile
     private var db: StatsDatabase? = null
     private val opening = Mutex()
-    private const val TRACK_URI = "spotify:track:"
     private const val ARTIST_URI = "spotify:artist:"
     private const val ARTISTS_OF = "artists-of:"
     private const val RETRY_BLANKS_MS = 30 * 86_400_000L
@@ -164,7 +164,7 @@ object ListenStats {
     }
 
     /** Opens the database ahead of time, so History's songs are copied before new ones arrive. */
-    suspend fun prepare() {
+    override suspend fun prepare() {
         dao()
     }
 
@@ -172,7 +172,7 @@ object ListenStats {
      * Saves a song's turn, and its artists' ids if they're known. Returns the turn's id, so Undo
      * can mark it later. Null if saving failed.
      */
-    suspend fun add(listen: Listen, artistIds: List<String> = emptyList()): Long? = try {
+    override suspend fun add(listen: Listen, artistIds: List<String>): Long? = try {
         val dao = dao()
         val id = dao.add(listen)
         if (artistIds.isNotEmpty()) dao.saveGenres(listOf(artistsRow(listen.trackUri, artistIds)))
@@ -184,7 +184,7 @@ object ListenStats {
         null
     }
 
-    suspend fun markUndone(id: Long) {
+    override suspend fun markUndone(id: Long) {
         try {
             dao().markUndone(id)
         } catch (e: CancellationException) {

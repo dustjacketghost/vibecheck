@@ -1,0 +1,31 @@
+package app.vibecheck.session
+
+import app.vibecheck.data.HistoryLog
+import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.StatsLog
+import app.vibecheck.spotify.Spotify
+
+/**
+ * Everything a listening session needs from outside itself: Spotify, the phone, and the places
+ * it saves things. On a phone that's [PhoneSessionHost]. Tests hand a session a pretend one, so
+ * a whole session, with clean-up and Undo, can be run without a phone or anyone's playlists.
+ */
+interface SessionHost {
+    val spotify: Spotify
+    /** Each playlist's songs, saved on the phone. */
+    val songs: PlaylistCache
+    val history: HistoryLog
+    val stats: StatsLog
+
+    /** Milliseconds on a clock that keeps counting while the phone sleeps and never jumps. */
+    fun now(): Long
+
+    /** Buzzes to say a skip is coming, if that's turned on in Settings. */
+    fun nudge()
+
+    /** Gets these covers ready, so they show at once when their songs come up. */
+    fun preloadCovers(urls: List<String>)
+
+    /** Opens the Spotify app, for when it isn't running yet. */
+    fun openSpotify()
+}
