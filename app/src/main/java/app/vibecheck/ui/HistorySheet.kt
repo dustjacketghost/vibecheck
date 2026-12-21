@@ -1,6 +1,16 @@
 package app.vibecheck.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,20 +20,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -106,34 +113,53 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
             }
         }
         val shown = vm.history.filter { filter.matches(it) }
-        if (shown.isEmpty()) {
-            Text(
-                filter.emptyText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(20.dp),
+        val context = LocalContext.current
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(vm.historyNotice) {
+            val notice = vm.historyNotice ?: return@LaunchedEffect
+            val result = snackbar.showSnackbar(
+                notice.text,
+                actionLabel = if (notice.undo != null) "Undo" else null,
+                duration = SnackbarDuration.Short,
             )
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(withHeaders(shown), key = { line ->
-                    when (line) {
-                        is HistoryLine.Header -> "h:${line.id}"
-                        is HistoryLine.Song -> line.item.time
-                    }
-                }) { line ->
-                    when (line) {
-                        is HistoryLine.Header -> SectionHeader(line.text)
-                        is HistoryLine.Song -> HistoryRow(
-                            line.item,
-                            restoring = vm.restoring == line.item.time,
-                            busy = vm.restoring != null,
-                        ) { vm.putBack(line.item) }
+            if (vm.historyNotice === notice) vm.historyNotice = null
+            if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
+        }
+        Box(Modifier.weight(1f, fill = false)) {
+            if (shown.isEmpty()) {
+                Text(
+                    filter.emptyText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(20.dp),
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(withHeaders(shown), key = { line ->
+                        when (line) {
+                            is HistoryLine.Header -> "h:${line.id}"
+                            is HistoryLine.Song -> line.item.time
+                        }
+                    }) { line ->
+                        when (line) {
+                            is HistoryLine.Header -> SectionHeader(line.text)
+                            is HistoryLine.Song -> HistoryRow(
+                                line.item,
+                                working = vm.restoring == line.item.time,
+                                busy = vm.restoring != null,
+                                onPlay = { vm.playAgain(context, line.item) },
+                                onPutBack = { vm.putBack(line.item) },
+                                onKeep = { vm.keepAfterAll(line.item) },
+                                onUndoKeep = { vm.undoKeep(line.item) },
+                            )
+                        }
                     }
                 }
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         }
     }
 }
@@ -182,10 +208,18 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun HistoryRow(item: HistoryItem, restoring: Boolean, busy: Boolean, onPutBack: () -> Unit) {
+private fun HistoryRow(
+    item: HistoryItem,
+    working: Boolean,
+    busy: Boolean,
+    onPlay: () -> Unit,
+    onPutBack: () -> Unit,
+    onKeep: () -> Unit,
+    onUndoKeep: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Cover(item)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Cover(item, enabled = !busy, onPlay = onPlay)
         Column(Modifier.weight(1f)) {
             Text(item.trackName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(item.artists, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -197,63 +231,61 @@ private fun HistoryRow(item: HistoryItem, restoring: Boolean, busy: Boolean, onP
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (item.removed && !item.restored) {
-            OutlinedIconButton(
-                onClick = onPutBack,
-                enabled = !busy,
-                border = BorderStroke(1.dp, colors.outline),
-                modifier = Modifier.size(44.dp),
-            ) {
-                if (restoring) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(
-                        Lucide.PutBack,
-                        contentDescription = "Put back ${item.trackName} in ${item.sourceName}",
-                        tint = if (busy) colors.onSurfaceVariant else colors.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+        if (working) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+        } else {
+            if (item.removed && !item.restored) {
+                ActionIcon(Lucide.PutBack, "Put back ${item.trackName} in ${item.sourceName}", colors.primary, !busy, onPutBack)
+            }
+            when {
+                !item.kept -> ActionIcon(Lucide.KeepAfterAll, "Keep ${item.trackName} after all", colors.primary, !busy, onKeep)
+                item.keepersName != null ->
+                    ActionIcon(Lucide.UndoKeep, "Take ${item.trackName} out of ${item.keepersName}", colors.secondary, !busy, onUndoKeep)
             }
         }
     }
 }
 
-/** The album cover, with a small heart (kept) or X (skipped) on its corner. */
+/** A borderless icon-only button with a 48 dp touch area. */
 @Composable
-private fun Cover(item: HistoryItem) {
+private fun ActionIcon(icon: ImageVector, label: String, tint: Color, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (enabled) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/** The album cover. Tapping it plays the song again in Spotify. */
+@Composable
+private fun Cover(item: HistoryItem, enabled: Boolean, onPlay: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(52.dp)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Lucide.Headphones, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
-            AsyncImage(
-                model = item.imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 4.dp, y = 4.dp)
-                .size(20.dp)
-                .background(colors.surfaceContainerLow, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (item.kept) Lucide.Keep else Lucide.Skip,
-                contentDescription = if (item.kept) "Kept" else "Skipped",
-                tint = if (item.kept) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.size(if (item.kept) 13.dp else 16.dp),
-            )
-        }
+    Box(
+        Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.surfaceVariant)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onPlay),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = item.imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+        Icon(
+            Lucide.PlayAgain,
+            contentDescription = "Play ${item.trackName} again",
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

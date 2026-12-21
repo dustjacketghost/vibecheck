@@ -1,7 +1,9 @@
 package app.vibecheck
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -196,42 +198,162 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The last 100 songs kept or skipped, newest first. Refreshed with [loadHistory]. */
     var history by mutableStateOf<List<HistoryItem>>(emptyList())
         private set
-    /** The History item being put back right now, if any. */
+    /** The History item being changed right now (put back, kept, unkept or played), if any. */
     var restoring by mutableStateOf<Long?>(null)
         private set
+    /** A short note shown at the bottom of History, with an Undo when the change can be taken back. */
+    var historyNotice by mutableStateOf<HistoryNotice?>(null)
 
     fun loadHistory() {
         viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
     }
 
-    /** Puts a removed song back into the playlist it came from, where it was if possible. */
-    fun putBack(item: HistoryItem) {
-        if (restoring != null || !item.removed || item.restored) return
+    /** Runs one History change at a time, then reloads the list. Errors become a note. */
+    private fun historyChange(item: HistoryItem, failure: String, work: suspend () -> HistoryNotice?) {
+        if (restoring != null) return
         restoring = item.time
         viewModelScope.launch {
             try {
-                try {
-                    client.addToPlaylist(item.sourceId, item.trackUri, item.position)
-                } catch (e: SpotifyException) {
-                    // The playlist may be shorter now than when the song was taken out. Add it at the end.
-                    if (item.position == null || e.status != 400) throw e
-                    client.addToPlaylist(item.sourceId, item.trackUri)
-                }
-                // The saved copy of that playlist doesn't have this song, so load it fresh next time.
-                playlistCache.delete(item.sourceId)
-                withContext(Dispatchers.IO) { SongHistory.markRestored(item.time) }
-                DebugLog.i("Put a song back from History")
-                message = "Put “${item.trackName}” back in ${item.sourceName}"
-                history = withContext(Dispatchers.IO) { SongHistory.all() }
+                work()?.let { historyNotice = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DebugLog.e("Couldn't put a song back from History", e)
-                message = e.message ?: "Couldn't put the song back."
+                DebugLog.e(failure, e)
+                historyNotice = HistoryNotice(e.message ?: "$failure.")
             } finally {
+                history = withContext(Dispatchers.IO) { SongHistory.all() }
                 restoring = null
             }
         }
+    }
+
+    /** Puts a removed song back into the playlist it came from, where it was if possible. */
+    fun putBack(item: HistoryItem) {
+        if (!item.removed || item.restored) return
+        historyChange(item, "Couldn't put the song back") {
+            try {
+                client.addToPlaylist(item.sourceId, item.trackUri, item.position)
+            } catch (e: SpotifyException) {
+                // The playlist may be shorter now than when the song was taken out. Add it at the end.
+                if (item.position == null || e.status != 400) throw e
+                client.addToPlaylist(item.sourceId, item.trackUri)
+            }
+            // The saved copy of that playlist doesn't have this song, so load it fresh next time.
+            playlistCache.delete(item.sourceId)
+            withContext(Dispatchers.IO) { SongHistory.markRestored(item.time) }
+            DebugLog.i("Put a song back from History")
+            HistoryNotice("Put “${item.trackName}” back in ${item.sourceName}")
+        }
+    }
+
+    /**
+     * Keeps a skipped song after all: adds it to the playlist chosen in Settings for kept songs
+     * (or Liked Songs). Comes with an Undo that takes it back out.
+     */
+    fun keepAfterAll(item: HistoryItem) {
+        if (item.kept) return
+        val target = keepers
+        if (target == null) {
+            historyNotice = HistoryNotice("Pick where kept songs go in Settings first.")
+            return
+        }
+        historyChange(item, "Couldn't keep the song") {
+            val added = addToKeepers(target.id, item.trackUri)
+            withContext(Dispatchers.IO) {
+                SongHistory.update(item.time) { it.copy(kept = true, keepersName = target.name, keepersId = target.id) }
+            }
+            DebugLog.i("Kept a song after all from History")
+            HistoryNotice("Kept “${item.trackName}” in ${target.name}") {
+                historyChange(item, "Couldn't undo that") {
+                    if (added) removeFromKeepers(target.id, item.trackUri)
+                    withContext(Dispatchers.IO) { SongHistory.update(item.time) { item } }
+                    null
+                }
+            }
+        }
+    }
+
+    /**
+     * Takes a kept song back out of the playlist it was kept in (or Liked Songs). If clean-up moved
+     * it out of its playlist, it stays out, and History offers Put back for it.
+     */
+    fun undoKeep(item: HistoryItem) {
+        if (!item.kept || item.keepersName == null) return
+        val id = item.keepersId ?: keepersIdFor(item.keepersName)
+        if (id == null) {
+            historyNotice = HistoryNotice("Couldn't find ${item.keepersName} in your playlists.")
+            return
+        }
+        historyChange(item, "Couldn't undo the keep") {
+            removeFromKeepers(id, item.trackUri)
+            withContext(Dispatchers.IO) {
+                SongHistory.update(item.time) { it.copy(kept = false, keepersName = null, keepersId = null) }
+            }
+            DebugLog.i("Undid a keep from History")
+            HistoryNotice("Took “${item.trackName}” out of ${item.keepersName}") {
+                historyChange(item, "Couldn't undo that") {
+                    addToKeepers(id, item.trackUri)
+                    withContext(Dispatchers.IO) { SongHistory.update(item.time) { item } }
+                    null
+                }
+            }
+        }
+    }
+
+    /** Plays the song again in Spotify on this phone, or opens it in Spotify if no phone is ready. */
+    fun playAgain(context: Context, item: HistoryItem) {
+        if (Session.ui.value.running) {
+            historyNotice = HistoryNotice("Stop listening first, then play a song from History.")
+            return
+        }
+        historyChange(item, "Couldn't play the song") {
+            val devices = client.devices().filter { !it.isRestricted }
+            val phone = devices.filter { it.type.equals("Smartphone", ignoreCase = true) }
+            val device = phone.firstOrNull { it.isActive } ?: phone.firstOrNull() ?: devices.firstOrNull { it.isActive }
+            if (device != null) {
+                client.playTracks(device.id, listOf(item.trackUri))
+                DebugLog.i("Played a song again from History")
+                HistoryNotice("Playing “${item.trackName}” in Spotify")
+            } else {
+                // Spotify isn't running anywhere yet. Opening the song in the Spotify app starts it.
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.trackUri))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    context.startActivity(intent)
+                    DebugLog.i("Opened a song from History in Spotify")
+                    null
+                } catch (_: ActivityNotFoundException) {
+                    HistoryNotice("Spotify isn't installed on this phone.")
+                }
+            }
+        }
+    }
+
+    /** Adds a song to a keepers playlist or Liked Songs. False if it was already liked. */
+    private suspend fun addToKeepers(playlistId: String, trackUri: String): Boolean {
+        if (playlistId == Playlist.LIKED_SONGS_ID) {
+            if (client.isInLibrary(trackUri)) return false
+            client.saveToLibrary(trackUri)
+        } else {
+            client.addToPlaylist(playlistId, trackUri)
+            playlistCache.delete(playlistId)
+        }
+        return true
+    }
+
+    private suspend fun removeFromKeepers(playlistId: String, trackUri: String) {
+        if (playlistId == Playlist.LIKED_SONGS_ID) {
+            client.removeFromLibrary(trackUri)
+        } else {
+            client.removeFromPlaylist(playlistId, trackUri)
+            playlistCache.delete(playlistId)
+        }
+    }
+
+    /** For History items saved before their keepers playlist's id was kept: finds it by name. */
+    private fun keepersIdFor(name: String): String? = when {
+        name == Playlist.LikedSongs.name -> Playlist.LIKED_SONGS_ID
+        else -> playlists.firstOrNull { it.name == name }?.id
     }
 
     /** True when the songs of [playlist] are saved on the phone from an earlier session. */
@@ -346,3 +468,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Session.send(Command.ChangeStart(percent))
     }
 }
+
+/** A note at the bottom of History. [undo], when set, takes the change back. */
+data class HistoryNotice(val text: String, val undo: (() -> Unit)? = null)

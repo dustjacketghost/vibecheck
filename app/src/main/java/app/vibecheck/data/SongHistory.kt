@@ -24,6 +24,8 @@ data class HistoryItem(
     val position: Int?,
     /** True once the song has been put back from the History list. */
     val restored: Boolean = false,
+    /** The Spotify id of [keepersName], so Undo keep can find it. Missing on items saved before version 0.2.4. */
+    val keepersId: String? = null,
 )
 
 /**
@@ -48,7 +50,10 @@ object SongHistory {
     /** Takes an item back out, for Undo. */
     fun remove(time: Long) = change { list -> list.filterNot { it.time == time } }
 
-    fun markRestored(time: Long) = change { list -> list.map { if (it.time == time) it.copy(restored = true) else it } }
+    fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
+
+    /** Changes one item, found by its [HistoryItem.time]. */
+    fun update(time: Long, edit: (HistoryItem) -> HistoryItem) = change { list -> list.map { if (it.time == time) edit(it) else it } }
 
     fun clear() = change { emptyList() }
 
@@ -94,6 +99,7 @@ object SongHistory {
         .put("removed", i.removed)
         .put("position", i.position ?: -1)
         .put("restored", i.restored)
+        .put("keepersId", i.keepersId ?: "")
 
     private fun fromJson(o: JSONObject) = HistoryItem(
         time = o.getLong("time"),
@@ -108,5 +114,6 @@ object SongHistory {
         removed = o.optBoolean("removed"),
         position = o.optInt("position", -1).takeIf { it >= 0 },
         restored = o.optBoolean("restored"),
+        keepersId = o.optString("keepersId").ifEmpty { null },
     )
 }
