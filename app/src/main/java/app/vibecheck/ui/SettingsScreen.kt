@@ -71,9 +71,12 @@ import kotlinx.coroutines.launch
 
 private enum class SettingsTab(val label: String) { PLAYLIST("Playlist"), LISTENING("Listening"), LOOK("Look"), APP("App") }
 
-/** Settings, split into four tabs. Opened from the Settings pill on the home screen. */
+/**
+ * Settings, split into four tabs. Opened from the Settings pill on the home screen, or from the
+ * listening page's menu. [listening] is true while a session is running.
+ */
 @Composable
-internal fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onShowHistory: () -> Unit) {
+internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () -> Unit, onShowHistory: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(SettingsTab.PLAYLIST) }
     BackHandler(onBack = onBack)
 
@@ -86,7 +89,7 @@ internal fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onShowHistory
         }
         TabBar(tab) { tab = it }
         when (tab) {
-            SettingsTab.PLAYLIST -> PlaylistTab(vm)
+            SettingsTab.PLAYLIST -> PlaylistTab(vm, listening)
             SettingsTab.LISTENING -> TabColumn {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsCard { ListenControls(vm) }
@@ -100,7 +103,7 @@ internal fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onShowHistory
                     SwitchRow("Show button labels", "The words under Skip, Undo, Pause and Keep.", vm.showButtonLabels, vm::updateShowButtonLabels)
                 }
             }
-            SettingsTab.APP -> AppTab(vm, onShowHistory)
+            SettingsTab.APP -> AppTab(vm, listening, onShowHistory)
         }
     }
 }
@@ -215,7 +218,7 @@ private fun PlaylistThumb() {
 
 /** Options for the default playlist, then every playlist to pick a new default from. */
 @Composable
-private fun PlaylistTab(vm: MainViewModel) {
+private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
     val colors = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
     val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
@@ -226,6 +229,15 @@ private fun PlaylistTab(vm: MainViewModel) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (listening) {
+            item {
+                Text(
+                    "Changes here start with your next session. The one playing now keeps its playlist, order and clean-up.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
         if (current != null) {
             item { PlaylistOptions(vm, current) }
         }
@@ -398,7 +410,7 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
 
 /** History, reloading playlists, updates, the debug log and logging out. */
 @Composable
-private fun AppTab(vm: MainViewModel, onShowHistory: () -> Unit) {
+private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.loadHistoryStats() }
     TabColumn {
@@ -427,7 +439,10 @@ private fun AppTab(vm: MainViewModel, onShowHistory: () -> Unit) {
                 HorizontalDivider()
                 ActionRow(Lucide.Debug, "Share debug log", "Send it to Claude when something goes wrong") { shareDebugLog(context) }
                 HorizontalDivider()
-                ActionRow(Lucide.LogOut, "Log out", null, vm::logOut)
+                // Logging out would cut the session off before its last changes are saved.
+                ActionRow(Lucide.LogOut, "Log out", if (listening) "Stop listening first" else null) {
+                    if (listening) vm.message = "Go back to the song and tap Stop, then log out." else vm.logOut()
+                }
             }
         }
     }

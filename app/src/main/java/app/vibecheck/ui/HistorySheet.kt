@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +81,7 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /** Which songs the History list shows. */
 private enum class HistoryFilter(val label: String, val emptyText: String) {
@@ -130,15 +132,17 @@ private sealed interface HistoryLine {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onDismiss: () -> Unit) {
+internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () -> Unit, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { vm.loadHistory() }
     // Songs keep being kept and skipped while this is open during a session.
     LaunchedEffect(Unit) { SongHistory.sessionChanges.drop(1).collect { vm.refreshHistory() } }
     val listening = session.running
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheet,
         // The now-playing bar runs down behind the phone's navigation buttons, so it leaves room for them itself.
         contentWindowInsets = {
             BottomSheetDefaults.windowInsets.let { if (listening) it.exclude(WindowInsets.navigationBars) else it }
@@ -225,7 +229,13 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onDismiss: () -
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         }
-        if (listening) NowPlayingBar(session, vm)
+        if (listening) {
+            NowPlayingBar(session, vm, onOpenSong = {
+                // The song is ready behind History by the time it has slid away.
+                onOpenSong()
+                scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
+            })
+        }
         // A song tapped in the cover wall or timeline, with the same icons as the list.
         vm.history.firstOrNull { it.time == opened }?.let { item ->
             SongDialog(

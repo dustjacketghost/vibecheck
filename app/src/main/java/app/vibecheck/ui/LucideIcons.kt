@@ -36,6 +36,10 @@ object Lucide {
     val ViewWall: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_wall)
     /** History: switch to the timeline. */
     val ViewTimeline: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_timeline)
+    /** Listening page: open the menu of other pages. */
+    val Menu: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_menu)
+    /** The menu's Home row. */
+    val Home: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_home)
     /** Home: open Stats. */
     val Stats: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_stats)
     /** Stats: choose which stats show. */
