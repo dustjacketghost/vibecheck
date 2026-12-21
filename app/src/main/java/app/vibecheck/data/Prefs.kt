@@ -71,15 +71,19 @@ class Prefs(context: Context) {
         get() = sp.getString("default_playlist_name", null)
         set(value) = sp.edit { putString("default_playlist_name", value) }
 
-    /** Remove skipped songs and move kept ones while listening. Off unless turned on in Settings. */
+    /**
+     * Remove skipped songs and move kept ones while listening. Off unless turned on in Settings,
+     * and then it stays on until turned off there. Saved to the phone's storage before the switch
+     * moves on, so an update or the app closing right after can't lose it.
+     */
     var cleanUp: Boolean
         get() = sp.getBoolean("clean_up", false)
-        set(value) = sp.edit { putBoolean("clean_up", value) }
+        set(value) = sp.edit(commit = true) { putBoolean("clean_up", value) }
 
-    /** Where kept songs move when [cleanUp] is on: a playlist id, or Liked Songs. */
+    /** Where kept songs move when [cleanUp] is on: a playlist id, or Liked Songs. Saved right away too. */
     var keepersId: String?
         get() = sp.getString("keepers_id", null)
-        set(value) = sp.edit { putString("keepers_id", value) }
+        set(value) = sp.edit(commit = true) { putString("keepers_id", value) }
 
     /** When VibeCheck last looked for an update (milliseconds since 1970). */
     var lastUpdateCheck: Long

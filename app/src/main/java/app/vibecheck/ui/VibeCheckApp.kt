@@ -317,8 +317,30 @@ private fun HomeScreen(vm: MainViewModel) {
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp, bottom = 16.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
+            // Whether Listen will tidy the playlist, so it's clear before starting. Tap to change it.
+            val cleanUpStatus = when {
+                playlist == null -> null
+                !vm.cleanUp -> "Clean-up off"
+                !vm.canEdit(playlist) -> "Clean-up off for this playlist (it isn't yours)"
+                else -> vm.keepers?.let { "Clean-up on · kept songs go to ${it.name}" } ?: "Clean-up on · pick where kept songs go"
+            }
+            if (cleanUpStatus != null) {
+                Text(
+                    cleanUpStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (vm.cleanUp) colors.primary else colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showSettings = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             Surface(
                 onClick = { showSettings = true },
                 shape = RoundedCornerShape(32.dp),

@@ -104,9 +104,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var cleanUp by mutableStateOf(prefs.cleanUp)
         private set
 
+    init {
+        // Noted each time the app opens, so the debug log shows if clean-up ever switches off on its own.
+        DebugLog.i("Clean-up is ${if (cleanUp) "on" else "off"}")
+    }
+
     fun updateCleanUp(on: Boolean) {
         cleanUp = on
         prefs.cleanUp = on
+        DebugLog.i("Clean-up turned ${if (on) "on" else "off"} in Settings")
     }
 
     private var keepersId by mutableStateOf(prefs.keepersId)
@@ -120,6 +126,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateKeepers(playlist: Playlist) {
         keepersId = playlist.id
         prefs.keepersId = playlist.id
+        DebugLog.i("Kept songs will go to ${if (playlist.isLikedSongs) "Liked Songs" else "a playlist"}")
     }
 
     /** Set when the widget's Listen button opened the app. The home screen starts listening once playlists load. */
