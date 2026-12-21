@@ -8,6 +8,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.** The next song waits behind it and shows right away; its countdown starts once Spotify is playing it.
 - Songs Spotify marks explicit get a small **E** before the artist's name, on the listening page, in History, on the widget and in the media controls.
 - **Every page while you listen:** the menu at the top of the listening page opens Home, History, Stats and Settings without stopping the music. The song playing now stays in a bar at the bottom, with its countdown, Skip and Keep. Tap the bar to go back to the song.
+- **Keep history:** in Settings, on the App tab, limit History by age, number of songs or size (1, 5 or 20 MB). The oldest songs drop off first, and it asks before removing any when you pick a new limit. Nothing changes in Spotify.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
 - **Keep** stops the countdown so the song plays through.
 - **Like** saves the song to your Liked Songs. **Add to…** adds it to any of your playlists. Both also keep the song.

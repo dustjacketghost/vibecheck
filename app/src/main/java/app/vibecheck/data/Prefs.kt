@@ -81,6 +81,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("history_max_songs", 0)
         set(value) = sp.edit { putInt("history_max_songs", value) }
 
+    /** History takes up at most this many megabytes, dropping the oldest songs. 0 = no limit. */
+    var historyMaxMb: Int
+        get() = sp.getInt("history_max_mb", 0)
+        set(value) = sp.edit { putInt("history_max_mb", value) }
+
     /** True once History's songs have been copied into Stats (done once, the first time Stats opens). */
     var statsCopiedHistory: Boolean
         get() = sp.getBoolean("stats_copied_history", false)

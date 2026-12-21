@@ -228,10 +228,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.historyView = name
     }
 
-    /** History's limits from Settings: days and songs to keep, 0 = no limit. */
+    /** History's limits from Settings: days, songs and megabytes to keep, 0 = no limit. */
     var historyMaxDays by mutableStateOf(prefs.historyMaxDays)
         private set
     var historyMaxSongs by mutableStateOf(prefs.historyMaxSongs)
+        private set
+    var historyMaxMb by mutableStateOf(prefs.historyMaxMb)
         private set
     /** How many songs History holds and how much room they take, for Settings. */
     var historyStats by mutableStateOf<HistoryStats?>(null)
@@ -242,14 +244,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** How many songs new limits would drop right away, so Settings can ask first. */
-    suspend fun songsPastLimits(days: Int, songs: Int): Int =
-        withContext(Dispatchers.IO) { SongHistory.countPastLimits(days, songs) }
+    suspend fun songsPastLimits(days: Int, songs: Int, mb: Int): Int =
+        withContext(Dispatchers.IO) { SongHistory.countPastLimits(days, songs, mb) }
 
-    fun updateHistoryLimits(days: Int, songs: Int) {
+    fun updateHistoryLimits(days: Int, songs: Int, mb: Int) {
         historyMaxDays = days
         historyMaxSongs = songs
+        historyMaxMb = mb
         prefs.historyMaxDays = days
         prefs.historyMaxSongs = songs
+        prefs.historyMaxMb = mb
         viewModelScope.launch {
             withContext(Dispatchers.IO) { SongHistory.trim() }
             history = withContext(Dispatchers.IO) { SongHistory.all() }
