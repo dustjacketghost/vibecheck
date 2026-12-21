@@ -11,10 +11,12 @@ import app.vibecheck.R
  */
 object Lucide {
     val AddTime: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_add_time)
+    val Back: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_back)
     val Check: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_check)
     val Colors: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_colors)
     val Debug: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_debug)
     val Dropdown: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_dropdown)
+    val Headphones: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_notification)
     val History: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_history)
     val Keep: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_keep)
     val LogOut: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_log_out)
