@@ -55,6 +55,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var extraSeconds by mutableIntStateOf(prefs.extraSeconds)
         private set
+    var longExtraSeconds by mutableIntStateOf(prefs.longExtraSeconds)
+        private set
     var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
         private set
     var accent by mutableStateOf(Accent.fromName(prefs.accent))
@@ -506,8 +508,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.extraSeconds = seconds
     }
 
+    /** 0 turns the long add-time button off. */
+    fun updateLongExtraSeconds(seconds: Int) {
+        longExtraSeconds = seconds
+        prefs.longExtraSeconds = seconds
+    }
+
     /** Gives the song playing now [extraSeconds] more before it's skipped. */
     fun addTime() = Session.send(Command.AddTime(extraSeconds))
+
+    /** Gives the song playing now [longExtraSeconds] more before it's skipped. */
+    fun addLongTime() {
+        if (longExtraSeconds > 0) Session.send(Command.AddTime(longExtraSeconds))
+    }
 
     fun updateStartPercent(percent: Int) {
         if (percent == startPercent) return
