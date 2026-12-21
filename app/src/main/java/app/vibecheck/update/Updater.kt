@@ -30,7 +30,35 @@ data class UpdateInfo(
     val apkUrl: String,
     /** From GitHub's asset digest. The download must match it. */
     val sha256: String?,
-)
+) {
+    /** As text, to keep between openings of the app. */
+    fun toSavedText(): String = JSONObject()
+        .put("build", build)
+        .put("version", version)
+        .put("changes", org.json.JSONArray(changes))
+        .put("bytes", bytes)
+        .put("apkUrl", apkUrl)
+        .put("sha256", sha256 ?: "")
+        .toString()
+
+    companion object {
+        /** Reads [toSavedText]'s text back. Null if it can't be read, or it isn't newer than this build any more. */
+        fun fromSavedText(text: String): UpdateInfo? = try {
+            val json = JSONObject(text)
+            val changes = json.getJSONArray("changes")
+            UpdateInfo(
+                build = json.getInt("build"),
+                version = json.getString("version"),
+                changes = (0 until changes.length()).map { changes.getString(it) },
+                bytes = json.optLong("bytes"),
+                apkUrl = json.getString("apkUrl"),
+                sha256 = json.optString("sha256").ifEmpty { null },
+            ).takeIf { it.build > Updater.currentBuild && Updater.isOwnDownload(it.apkUrl) }
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
 
 /**
  * Checks GitHub for a newer release, downloads its APK, checks it, and hands it to Android's
@@ -65,7 +93,7 @@ object Updater {
             ?: return@withContext null
         val url = apk.optString("browser_download_url")
         // Only ever install files from this app's own GitHub releases.
-        if (!url.startsWith(DOWNLOAD_PREFIX)) return@withContext null
+        if (!isOwnDownload(url)) return@withContext null
         val sha256 = Regex("""^sha256:([0-9a-fA-F]{64})$""").find(apk.optString("digest").trim())
             ?.groupValues?.get(1)?.lowercase()
 
@@ -78,6 +106,9 @@ object Updater {
             sha256 = sha256,
         )
     }
+
+    /** True if [url] is a file from this app's own GitHub releases. */
+    fun isOwnDownload(url: String) = url.startsWith(DOWNLOAD_PREFIX)
 
     /** GitHub's answer for a path in this repository, or null if there's nothing there. */
     private fun fetch(path: String): String? {

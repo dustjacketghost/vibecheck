@@ -178,6 +178,24 @@ class Prefs(context: Context) {
         get() = sp.getLong(KEY_UPDATE_CHECK, 0L)
         set(value) = sp.edit { putLong(KEY_UPDATE_CHECK, value) }
 
+    /** The update the last check found, as saved text, so its bar shows again without asking GitHub. Null if there's none. */
+    var savedUpdate: String?
+        get() = sp.getString("saved_update", null)
+        set(value) = sp.edit { if (value == null) remove("saved_update") else putString("saved_update", value) }
+
+    /**
+     * Songs heard before version 0.2.20 need a question to Spotify before their genres can be found,
+     * and Spotify allows few of those. This is how many were asked about on [artistLookupDay].
+     */
+    var artistLookupsToday: Int
+        get() = sp.getInt("artist_lookups_today", 0)
+        set(value) = sp.edit { putInt("artist_lookups_today", value) }
+
+    /** The day [artistLookupsToday] counts, as days since 1970. */
+    var artistLookupDay: Long
+        get() = sp.getLong("artist_lookup_day", 0L)
+        set(value) = sp.edit { putLong("artist_lookup_day", value) }
+
     val isLoggedIn: Boolean get() = refreshToken != null
 
     fun clearTokens() = synchronized(secrets) {
