@@ -73,12 +73,13 @@ data class Listen(
 /**
  * Genres, saved so they aren't looked up every time. Holds a row for each song (its artists'
  * genres together) and a row for each artist, so an artist's next song needs no new lookup.
+ * A song's artists are kept here too, in a row named "artists-of:" plus the song's address.
  */
 @Entity(tableName = "track_genres")
 data class TrackGenres(
-    /** A song's Spotify address, or an artist's ("spotify:artist:..."). */
+    /** A song's Spotify address, an artist's ("spotify:artist:..."), or "artists-of:" plus a song's. */
     @PrimaryKey val trackUri: String,
-    /** Separated by "|". Empty when none are listed. */
+    /** Separated by "|". Empty when none are listed. Artist ids instead, in an "artists-of:" row. */
     val genres: String,
     val fetchedAt: Long,
 )
@@ -121,6 +122,9 @@ interface ListenDao {
     @Query("SELECT * FROM track_genres")
     suspend fun genres(): List<TrackGenres>
 
+    @Query("SELECT * FROM track_genres WHERE trackUri LIKE 'artists-of:%' AND genres != ''")
+    suspend fun songArtists(): List<TrackGenres>
+
     @Upsert
     suspend fun saveGenres(items: List<TrackGenres>)
 
@@ -147,7 +151,9 @@ object ListenStats {
     @Volatile
     private var db: StatsDatabase? = null
     private val opening = Mutex()
+    private const val TRACK_URI = "spotify:track:"
     private const val ARTIST_URI = "spotify:artist:"
+    private const val ARTISTS_OF = "artists-of:"
     private const val RETRY_BLANKS_MS = 30 * 86_400_000L
 
     fun init(context: Context) {
@@ -159,9 +165,15 @@ object ListenStats {
         dao()
     }
 
-    /** Saves a song's turn and returns its id, so Undo can mark it later. Null if saving failed. */
-    suspend fun add(listen: Listen): Long? = try {
-        dao().add(listen)
+    /**
+     * Saves a song's turn, and its artists' ids if they're known. Returns the turn's id, so Undo
+     * can mark it later. Null if saving failed.
+     */
+    suspend fun add(listen: Listen, artistIds: List<String> = emptyList()): Long? = try {
+        val dao = dao()
+        val id = dao.add(listen)
+        if (artistIds.isNotEmpty()) dao.saveGenres(listOf(artistsRow(listen.trackUri, artistIds)))
+        id
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -201,10 +213,22 @@ object ListenStats {
         forgetSpotifyBlanks(dao)
         // Artists with no genres are asked about again after a while, in case someone has added some.
         val retryBefore = System.currentTimeMillis() - RETRY_BLANKS_MS
-        val uris = dao.songsWithoutGenres(retryBefore, limit)
-        if (uris.isEmpty()) return 0
-        val artistsByTrack = client.trackArtistIds(uris.map { it.substringAfterLast(':') })
-        val artistIds = artistsByTrack.values.flatten().distinct()
+        val waiting = dao.songsWithoutGenres(retryBefore, 1_000)
+        if (waiting.isEmpty()) return 0
+        // Songs whose artists are already known go first. Only the rest need Spotify, which allows few of these.
+        val known = dao.songArtists().associate { it.trackUri.removePrefix(ARTISTS_OF) to it.list() }
+        val ready = waiting.filter { it in known }.take(limit)
+        val uris = ready.ifEmpty { waiting.take(limit) }
+        val artistsBySong = if (ready.isNotEmpty()) {
+            known
+        } else {
+            val found = client.trackArtistIds(uris.map { it.substringAfterLast(':') })
+                .mapKeys { TRACK_URI + it.key }
+                .filterValues { it.isNotEmpty() }
+            dao.saveGenres(found.map { (uri, ids) -> artistsRow(uri, ids) })
+            found
+        }
+        val artistIds = uris.flatMap { artistsBySong[it].orEmpty() }.distinct()
         val genresByArtist = dao.savedGenres(artistIds.map { ARTIST_URI + it }, retryBefore)
             .associate { it.trackUri.removePrefix(ARTIST_URI) to it.list() }
             .toMutableMap()
@@ -217,7 +241,7 @@ object ListenStats {
         }
         val now = System.currentTimeMillis()
         val rows = uris.map { uri ->
-            val artists = artistsByTrack[uri.substringAfterLast(':')].orEmpty()
+            val artists = artistsBySong[uri].orEmpty()
             TrackGenres(uri, artists.flatMap { genresByArtist[it].orEmpty() }.distinct().joinToString("|"), now)
         }
         dao.saveGenres(rows)
@@ -236,6 +260,9 @@ object ListenStats {
         dao.deleteBlankGenres()
         prefs.genresFromMusicBrainz = true
     }
+
+    private fun artistsRow(trackUri: String, artistIds: List<String>) =
+        TrackGenres(ARTISTS_OF + trackUri, artistIds.joinToString("|"), System.currentTimeMillis())
 
     private fun TrackGenres.list(): List<String> = genres.split('|').filter { it.isNotBlank() }
 

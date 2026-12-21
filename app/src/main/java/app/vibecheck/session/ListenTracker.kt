@@ -16,6 +16,8 @@ internal class ListenTracker(
     private val songsLeft: Int,
     clock: Long,
     private var playing: Boolean,
+    /** From what Spotify says is playing, so genres don't need another request for it. */
+    val artistIds: List<String> = emptyList(),
 ) {
     private val startedAt = System.currentTimeMillis()
     private var lastAt = clock

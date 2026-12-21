@@ -16,11 +16,21 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.concurrent.TimeUnit
 
 class NotLoggedInException : Exception("Please connect Spotify again.")
 
-class SpotifyException(val status: Int, val reason: String?, message: String) : Exception(message)
+class SpotifyException(
+    val status: Int,
+    val reason: String?,
+    message: String,
+    /** How long Spotify asked to be left alone, when it's limiting requests. */
+    val retryAfterSeconds: Long? = null,
+) : Exception(message)
 
 data class Playlist(
     val id: String,
@@ -51,6 +61,8 @@ data class Track(
     val imageUrl: String? = null,
     /** True if Spotify marks the song explicit. Null when that isn't known, as in songs saved before version 0.2.13. */
     val explicit: Boolean? = null,
+    /** Spotify's ids for the artists. Empty when that isn't known, as in songs loaded from the saved playlist. */
+    val artistIds: List<String> = emptyList(),
 )
 
 /** One song in a playlist, with what VibeCheck can sort by. */
@@ -327,8 +339,33 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     /**
      * Reads [ids] 50 at a time with one of Spotify's "Get Several" calls. If Spotify refuses
      * those (it has turned them off for some apps before), falls back to one call per id.
+     *
+     * Spotify counts every id against the app's allowance, not every call. Once it says stop,
+     * nothing more is asked until the time it gives, even if VibeCheck is closed and reopened.
      */
     private suspend fun several(path: String, key: String, ids: List<String>, read: (JSONObject) -> Unit) {
+        val until = prefs.songLookupsPausedUntil
+        if (System.currentTimeMillis() < until) throw lookupsPaused(until)
+        try {
+            readSeveral(path, key, ids, read)
+        } catch (e: SpotifyException) {
+            if (e.status != 429) throw e
+            val wait = (e.retryAfterSeconds ?: DEFAULT_LOOKUP_PAUSE_S).coerceIn(60L, MAX_LOOKUP_PAUSE_S)
+            val resume = System.currentTimeMillis() + wait * 1000L
+            prefs.songLookupsPausedUntil = resume
+            DebugLog.e("Song lookups paused for $wait s (${e.reason ?: "rate limit"})")
+            throw lookupsPaused(resume)
+        }
+    }
+
+    private fun lookupsPaused(until: Long): SpotifyException {
+        val at = Instant.ofEpochMilli(until).atZone(ZoneId.systemDefault())
+        val day = at.format(DateTimeFormatter.ofPattern("EEEE"))
+        val time = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        return SpotifyException(429, "LOOKUPS_PAUSED", "Spotify is limiting song lookups until $day at $time. Open Stats after that to carry on.")
+    }
+
+    private suspend fun readSeveral(path: String, key: String, ids: List<String>, read: (JSONObject) -> Unit) {
         for (chunk in ids.chunked(50)) {
             try {
                 val arr = JSONObject(call("GET", path, mapOf("ids" to chunk.joinToString(","))).orEmpty()).optJSONArray(key) ?: continue
@@ -408,6 +445,9 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         val artists = o.optJSONArray("artists")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.str("name") }.joinToString(", ")
         } ?: o.optJSONObject("show")?.str("name").orEmpty()
+        val artistIds = o.optJSONArray("artists")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.str("id") }
+        }.orEmpty()
         val images = o.optJSONObject("album")?.optJSONArray("images") ?: o.optJSONArray("images")
         val imageUrl = images?.optJSONObject(0)?.str("url")
         val name = o.str("name") ?: "Unknown song"
@@ -416,9 +456,9 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         // names the copy that's actually in the playlist. Use that, so VibeCheck recognizes the song.
         val linked = o.optJSONObject("linked_from")
         linked?.str("uri")?.let { uri ->
-            return Track(linked.str("id") ?: id, uri, name, artists, o.optLong("duration_ms"), imageUrl, explicit)
+            return Track(linked.str("id") ?: id, uri, name, artists, o.optLong("duration_ms"), imageUrl, explicit, artistIds)
         }
-        return Track(id, o.str("uri") ?: "spotify:track:$id", name, artists, o.optLong("duration_ms"), imageUrl, explicit)
+        return Track(id, o.str("uri") ?: "spotify:track:$id", name, artists, o.optLong("duration_ms"), imageUrl, explicit, artistIds)
     }
 
     // ---------- Plumbing ----------
@@ -469,7 +509,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
             }
             DebugLog.e("$method ${url.encodedPath} -> $code in $took ms" + (retryAfter?.let { ", Retry-After $it s" } ?: "") + ": ${text?.take(300)}")
 
-            val error = parseError(code, text)
+            val error = parseError(code, text, retryAfter)
             when {
                 code == 401 && !forceRefresh -> forceRefresh = true
                 // Spotify asks us to slow down. A daily quota error is not worth retrying.
@@ -481,7 +521,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         }
     }
 
-    private fun parseError(code: Int, text: String?): SpotifyException {
+    private fun parseError(code: Int, text: String?, retryAfter: Long?): SpotifyException {
         val json = runCatching { JSONObject(text.orEmpty()) }.getOrNull()
         val err = json?.optJSONObject("error")
         val reason = err?.str("reason")
@@ -493,11 +533,14 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
             code == 403 -> "Spotify refused that request" + (raw?.let { ": $it" } ?: ".")
             else -> raw ?: "Spotify error ($code)."
         }
-        return SpotifyException(code, reason, message)
+        return SpotifyException(code, reason, message, retryAfter)
     }
 
     companion object {
         private const val API = "https://api.spotify.com/v1"
+        /** How long song lookups wait when Spotify says stop without saying for how long. */
+        private const val DEFAULT_LOOKUP_PAUSE_S = 3_600L
+        private const val MAX_LOOKUP_PAUSE_S = 48 * 3_600L
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
         /** Only the parts of each playlist item that parseTrack and the sort options use. */
         private const val ITEM_FIELDS = "total,items(added_at,is_local," +
