@@ -86,10 +86,12 @@ internal fun NowPlayingBar(ui: SessionUi, vm: MainViewModel) {
             }
             SmallRing(ui)
             BarButton(Lucide.Skip, "Skip", enabled = track != null) {
+                if (ui.starting) return@BarButton
                 vm.vibrate(Haptic.SKIP)
                 Session.send(Command.SkipNow)
             }
             BarButton(Lucide.Keep, if (ui.kept) "Kept" else "Keep", enabled = track != null && !ui.kept, filled = true) {
+                if (ui.starting) return@BarButton
                 vm.vibrate(Haptic.KEEP)
                 Session.send(Command.Keep)
             }

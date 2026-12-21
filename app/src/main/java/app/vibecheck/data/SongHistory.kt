@@ -159,6 +159,15 @@ object SongHistory {
         sessionChangeCount.update { it + 1 }
     }
 
+    /**
+     * Marks an item's song as taken out of its playlist, where it sat at [position], or as back in it
+     * when [position] is null. Anything changed in History meanwhile stays.
+     */
+    suspend fun setRemoved(time: Long, position: Int?) {
+        update(time) { it.copy(removed = position != null, position = position) }
+        sessionChangeCount.update { it + 1 }
+    }
+
     suspend fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
 
     /** Changes one item, found by its [HistoryItem.time]. */

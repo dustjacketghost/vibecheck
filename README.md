@@ -5,7 +5,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Pick a playlist**, then choose the order: playlist order, newest or oldest added, newest or oldest release, artist, title, album, shortest, longest or shuffle. You can also start partway through.
 - **Clean up as you go (optional):** skipped songs are removed from the playlist, and kept songs move to a playlist you choose, such as a new "Keepers" playlist. A kept song is only removed once it's safely in the other playlist. **Undo** puts the last song back where it was and plays it again. This works on playlists you own or collaborate on.
 - **Choose how long to listen** (5–60 seconds) and **where each song starts**: the beginning, 25% in, or the middle.
-- Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.**
+- Each song shows up as a card with its album art and a countdown ring. **Swipe right to keep it, left to skip it.** The next song waits behind it and shows right away; its countdown starts once Spotify is playing it.
 - Songs Spotify marks explicit get a small **E** before the artist's name, on the listening page, in History, on the widget and in the media controls.
 - **History while you listen:** the clock icon at the top of the listening page opens History without stopping the music. The song playing now stays in a bar at the bottom, with its countdown, Skip and Keep.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
@@ -73,7 +73,8 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 
 - Logging in uses Spotify's Authorization Code flow with PKCE, so the app holds no client secret. Login tokens are stored only on your phone.
 - VibeCheck controls the Spotify app on your phone through the Spotify Web API. It starts the playlist, jumps into each song if you chose that, and skips when time runs out.
-- It checks what's playing every few seconds, not every second, to stay well within Spotify's request limits. It checks once more right before skipping, so it never skips a song you've already moved past.
+- It checks what's playing every few seconds, not every second, to stay well within Spotify's request limits. It checks once more right before skipping, so it never skips a song you've already moved past. For the first few seconds after a skip it checks twice a second, so the countdown starts as soon as the new song does.
+- With clean-up on, playlist changes happen in the background, one at a time, while the next song starts.
 - A foreground service and a partial wake lock keep the timer running while the screen is off. Both are released when the session ends.
 - If Spotify moves away from the playlist, for example because the playlist ended or you started something else, VibeCheck stops on its own.
 
