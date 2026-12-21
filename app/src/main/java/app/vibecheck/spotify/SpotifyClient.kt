@@ -297,6 +297,54 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     suspend fun isInLibrary(trackUri: String): Boolean =
         JSONArray(call("GET", "/me/library/contains", mapOf("uris" to trackUri)).orEmpty()).optBoolean(0)
 
+    // ---------- Genres, for Stats ----------
+
+    /** The artist ids of each song, by song id. Songs Spotify doesn't return are left out. */
+    suspend fun trackArtistIds(trackIds: List<String>): Map<String, List<String>> {
+        val out = mutableMapOf<String, List<String>>()
+        fun read(o: JSONObject) {
+            val id = o.str("id") ?: return
+            val arr = o.optJSONArray("artists") ?: return
+            out[id] = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.str("id") }
+        }
+        several("/tracks", "tracks", trackIds, ::read)
+        return out
+    }
+
+    /** The genres Spotify lists for each artist, by artist id. Many artists have none. */
+    suspend fun artistGenres(artistIds: List<String>): Map<String, List<String>> {
+        val out = mutableMapOf<String, List<String>>()
+        fun read(o: JSONObject) {
+            val id = o.str("id") ?: return
+            val arr = o.optJSONArray("genres")
+            out[id] = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { g -> g.isNotBlank() } }
+        }
+        several("/artists", "artists", artistIds, ::read)
+        return out
+    }
+
+    /**
+     * Reads [ids] 50 at a time with one of Spotify's "Get Several" calls. If Spotify refuses
+     * those (it has turned them off for some apps before), falls back to one call per id.
+     */
+    private suspend fun several(path: String, key: String, ids: List<String>, read: (JSONObject) -> Unit) {
+        for (chunk in ids.chunked(50)) {
+            try {
+                val arr = JSONObject(call("GET", path, mapOf("ids" to chunk.joinToString(","))).orEmpty()).optJSONArray(key) ?: continue
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(read)
+            } catch (e: SpotifyException) {
+                if (e.status != 403 && e.status != 404) throw e
+                for (id in chunk) {
+                    try {
+                        read(JSONObject(call("GET", "$path/$id").orEmpty()))
+                    } catch (single: SpotifyException) {
+                        if (single.status != 404) throw single
+                    }
+                }
+            }
+        }
+    }
+
     // ---------- Playback (needs Spotify Premium) ----------
 
     suspend fun devices(): List<Device> {

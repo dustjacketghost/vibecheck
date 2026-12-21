@@ -36,6 +36,16 @@ object Lucide {
     val ViewWall: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_wall)
     /** History: switch to the timeline. */
     val ViewTimeline: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_timeline)
+    /** Home: open Stats. */
+    val Stats: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_stats)
+    /** Stats: choose which stats show. */
+    val ChooseStats: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_choose_stats)
+    /** Stats: the listening time tile. */
+    val StatsTime: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_stats_time)
+    /** Stats: the songs heard tile. */
+    val StatsSongs: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_stats_songs)
+    /** Stats: the streak tile. */
+    val StatsStreak: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_stats_streak)
     val LogOut: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_log_out)
     val Pause: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_pause)
     val Play: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_play)

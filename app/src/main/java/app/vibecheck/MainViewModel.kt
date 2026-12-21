@@ -16,6 +16,9 @@ import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.HistoryStats
 import app.vibecheck.data.SongHistory
+import app.vibecheck.data.ListenStats
+import app.vibecheck.data.StatsPeriod
+import app.vibecheck.data.StatsReport
 import app.vibecheck.data.Prefs
 import app.vibecheck.session.Command
 import app.vibecheck.session.Session
@@ -256,6 +259,97 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadHistory() {
         viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
+    }
+
+    // ---------- Stats ----------
+
+    var statsPeriod by mutableStateOf(StatsPeriod.fromName(prefs.statsPeriod))
+        private set
+    var statsTab by mutableStateOf(prefs.statsTab)
+        private set
+    var statsReport by mutableStateOf<StatsReport?>(null)
+        private set
+    /** StatKey names hidden on the Stats page. */
+    var hiddenStats by mutableStateOf(prefs.hiddenStats)
+        private set
+    /** Why genres couldn't be looked up, if they couldn't. */
+    var genreNote by mutableStateOf<String?>(null)
+        private set
+    var statsBytes by mutableStateOf(0L)
+        private set
+    private var genresLookedUp = false
+
+    fun updateStatsPeriod(period: StatsPeriod) {
+        statsPeriod = period
+        prefs.statsPeriod = period.name
+        loadStats()
+    }
+
+    fun updateStatsTab(name: String) {
+        statsTab = name
+        prefs.statsTab = name
+    }
+
+    fun setStatShown(key: String, shown: Boolean) {
+        hiddenStats = if (shown) hiddenStats - key else hiddenStats + key
+        prefs.hiddenStats = hiddenStats
+    }
+
+    /** Works out the Stats page for the chosen time span, then looks up any missing genres once per visit. */
+    fun loadStats() {
+        val period = statsPeriod
+        viewModelScope.launch {
+            try {
+                statsReport = buildStats(period)
+                statsBytes = withContext(Dispatchers.IO) { ListenStats.bytes() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e("Couldn't work out stats", e)
+                message = "Couldn't work out your stats: ${e.message}"
+                return@launch
+            }
+            if (!genresLookedUp && "GENRES" !in hiddenStats) {
+                genresLookedUp = true
+                lookUpGenres()
+            }
+        }
+    }
+
+    private suspend fun buildStats(period: StatsPeriod): StatsReport = withContext(Dispatchers.Default) {
+        val now = System.currentTimeMillis()
+        val from = if (period.days > 0) now - period.days * 86_400_000L else 0L
+        val rows = withContext(Dispatchers.IO) { ListenStats.since(from) }
+        val times = withContext(Dispatchers.IO) { ListenStats.times() }
+        val genres = withContext(Dispatchers.IO) { ListenStats.genres() }
+        StatsReport.build(period, rows, times, genres, now)
+    }
+
+    /** Asks Spotify for the genres of songs that don't have them yet, a few hundred at a time. */
+    private suspend fun lookUpGenres() {
+        var found = 0
+        try {
+            for (round in 1..5) {
+                val n = withContext(Dispatchers.IO) { ListenStats.fetchGenres(client) }
+                found += n
+                if (n == 0) break
+            }
+            genreNote = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.e("Couldn't look up genres", e)
+            genreNote = "Spotify didn't share genres: ${e.message}"
+        }
+        if (found > 0) statsReport = buildStats(statsPeriod)
+    }
+
+    fun clearStats() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { ListenStats.clear() }
+            DebugLog.i("Cleared stats")
+            loadStats()
+        }
     }
 
     /** Runs one History change at a time, then reloads the list. Errors become a note. */

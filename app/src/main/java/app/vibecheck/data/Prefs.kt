@@ -71,6 +71,26 @@ class Prefs(context: Context) {
         get() = sp.getInt("history_max_songs", 0)
         set(value) = sp.edit { putInt("history_max_songs", value) }
 
+    /** True once History's songs have been copied into Stats (done once, the first time Stats opens). */
+    var statsCopiedHistory: Boolean
+        get() = sp.getBoolean("stats_copied_history", false)
+        set(value) = sp.edit { putBoolean("stats_copied_history", value) }
+
+    /** StatKey names of the stats hidden on the Stats page. */
+    var hiddenStats: Set<String>
+        get() = sp.getStringSet("hidden_stats", null)?.toSet() ?: emptySet()
+        set(value) = sp.edit { putStringSet("hidden_stats", value) }
+
+    /** A StatsTab name: the Stats tab last open. */
+    var statsTab: String?
+        get() = sp.getString("stats_tab", null)
+        set(value) = sp.edit { putString("stats_tab", value) }
+
+    /** A StatsPeriod name: the time span last picked on the Stats page. */
+    var statsPeriod: String?
+        get() = sp.getString("stats_period", null)
+        set(value) = sp.edit { putString("stats_period", value) }
+
     /** 0 = start each song from the beginning, otherwise jump this far in (percent). */
     var startPercent: Int
         get() = sp.getInt(KEY_START, 0)
