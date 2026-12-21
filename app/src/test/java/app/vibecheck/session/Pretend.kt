@@ -42,7 +42,18 @@ class PretendSpotify : Spotify {
 
     /** How far into the song the pretend Spotify says it is. */
     @Volatile var progressMs = 5_000L
+    /** True: how far in is counted from when the song started, instead of always [progressMs]. */
+    @Volatile var realProgress = false
+    @Volatile private var startedAt = 0L
     @Volatile var playbackChecks = 0
+
+    /** Songs Spotify plays a different copy of: the song asked for, then the copy it says it's playing. */
+    val swaps = ConcurrentHashMap<String, Track>()
+    /** Songs waiting in Spotify's own Up Next. They play after the next skip, before the session's songs. */
+    val upNext: MutableList<Track> = java.util.Collections.synchronizedList(mutableListOf<Track>())
+    private var interloper: Track? = null
+    /** How many of the next play requests Spotify says yes to and then ignores. */
+    @Volatile var ignorePlays = 0
 
     private val versions = mutableMapOf<String, Int>()
     private var playing: List<String> = emptyList()
@@ -133,7 +144,10 @@ class PretendSpotify : Spotify {
             playing = emptyList(); at = -1; isPlaying = false
             throw e
         }
+        if (ignorePlays > 0) { ignorePlays--; return }
         playing = trackUris; at = 0; isPlaying = true
+        interloper = null
+        startedAt = System.nanoTime()
     }
 
     override suspend fun resume(deviceId: String) {
@@ -150,13 +164,17 @@ class PretendSpotify : Spotify {
 
     override suspend fun next() {
         called("next")
+        startedAt = System.nanoTime()
+        interloper = upNext.removeFirstOrNull()
+        if (interloper != null) return
         if (at + 1 < playing.size) at++ else isPlaying = false
     }
 
     override suspend fun playback(): PlaybackState? {
         playbackChecks++
         val uri = playing.getOrNull(at) ?: return null
-        return PlaybackState(isPlaying, progressMs, track(uri), null)
+        val progress = if (realProgress) (System.nanoTime() - startedAt) / 1_000_000 else progressMs
+        return PlaybackState(isPlaying, progress, interloper ?: swaps[uri] ?: track(uri), null)
     }
 
     /** The song ends by itself and the next one starts, as when a kept song plays through. */

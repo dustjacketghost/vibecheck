@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
+import kotlin.math.abs
 
 /**
  * Runs one listening session. It loads the playlist, sorts it, and hands Spotify the songs
@@ -76,6 +77,15 @@ class SkipRunner(
     /** True while the song playing now still has its nudge to come. */
     private var nudgeDue = false
     private var lostSince = 0L
+    /** What Spotify last said it was playing. */
+    private var lastSeen: PlaybackState? = null
+    /** What Spotify was playing just before it was last asked to play a song. */
+    private var beforeAsking: PlaybackState? = null
+    /**
+     * Songs Spotify plays under a different link from the one in the playlist: its link, then the
+     * playlist's. See [standInFor].
+     */
+    private val standIns = mutableMapOf<String, String>()
     private var failures = 0
     /** True once VibeCheck has taken back over from Spotify during the current song. */
     private var recoveredThisSong = false
@@ -188,6 +198,7 @@ class SkipRunner(
         index = -1
         skipRequestedAt = 0L
         lostSince = 0L
+        beforeAsking = lastSeen
         startedPlayback = true
         showComing(from)
         // Set before asking, so that if the request fails, the usual wait and second try still follow.
@@ -496,6 +507,7 @@ class SkipRunner(
                 val state = client.playback()
                 lastPoll = now()
                 failures = 0
+                lastSeen = state
                 process(state)?.let { return it }
                 // Only skip once Spotify confirms the same song is still playing.
                 if (isCountingDown() && now() >= deadline) skip()?.let { return it }
@@ -519,8 +531,9 @@ class SkipRunner(
     /** Finds which of our songs Spotify is playing. Prefers the current one or later. */
     private fun queueIndexOf(track: Track): Int? {
         val range = batchStart until batchEnd
-        return range.firstOrNull { it >= index && queue[it].track.uri == track.uri }
-            ?: range.firstOrNull { queue[it].track.uri == track.uri }
+        val uri = standIns[track.uri] ?: track.uri
+        return range.firstOrNull { it >= index && queue[it].track.uri == uri }
+            ?: range.firstOrNull { queue[it].track.uri == uri }
             // Spotify sometimes plays another copy of a song (a different id for the same
             // recording). Match those by title and artists, nearest first.
             ?: range.firstOrNull { it >= index && sameSong(queue[it].track, track) }
@@ -530,10 +543,71 @@ class SkipRunner(
     private fun sameSong(a: Track, b: Track) =
         a.name.equals(b.name, ignoreCase = true) && a.artists.equals(b.artists, ignoreCase = true)
 
+    /**
+     * Spotify often has several copies of a song, and plays a different one from the playlist's when
+     * that one isn't available. It no longer tells apps like this one that it did (the "linked_from"
+     * field went away in February 2026), and the copy's title or artists can be written differently.
+     *
+     * So when Spotify plays a song [queueIndexOf] doesn't know, this works out whether it's standing
+     * in for the song that should be playing, and returns that song's place. It is if:
+     * - it shares an artist with that song, and its title or its length matches too, or
+     * - Spotify was just asked to play that very song, and this one started from the beginning then.
+     */
+    private fun standInFor(state: PlaybackState, n: Long): Int? {
+        val track = state.track ?: return null
+        // Songs handed over by VibeCheck have no context. With one, someone chose a playlist or album.
+        if (state.contextUri != null) return null
+        val expected = if (index < 0) batchStart else index + 1
+        if (expected >= batchEnd) return null
+        val wanted = queue[expected].track
+        val why = when {
+            looksLike(wanted, track) -> "it looks like the same song"
+            index < 0 && startedWhenAsked(state, n) -> "it started when that song was asked for"
+            else -> return null
+        }
+        standIns[track.uri] = wanted.uri
+        DebugLog.i("Spotify is playing ${track.uri} for song ${expected + 1}, ${wanted.uri}: $why (${compare(wanted, track)})")
+        return expected
+    }
+
+    private fun looksLike(wanted: Track, track: Track): Boolean =
+        shareAnArtist(wanted, track) && (sameTitle(wanted, track) || sameLength(wanted, track))
+
+    private fun shareAnArtist(a: Track, b: Track): Boolean {
+        fun names(t: Track) = t.artists.lowercase().split(", ").filter { it.isNotBlank() }.toSet()
+        return names(a).any { it in names(b) }
+    }
+
+    /** Compares titles without extras like "(feat. …)" or "- Remastered 2011", or punctuation. */
+    private fun sameTitle(a: Track, b: Track): Boolean {
+        fun plain(t: Track) = t.name.lowercase().replace(TITLE_EXTRAS, "").filter { it.isLetterOrDigit() }
+        return plain(a).isNotEmpty() && plain(a) == plain(b)
+    }
+
+    private fun sameLength(a: Track, b: Track) =
+        a.durationMs > 0 && b.durationMs > 0 && abs(a.durationMs - b.durationMs) <= SAME_LENGTH_MS
+
+    /**
+     * True if the song Spotify is playing began when Spotify was last asked to play one. A song that
+     * was already playing is further in than that, or no earlier than it was before asking.
+     */
+    private fun startedWhenAsked(state: PlaybackState, n: Long): Boolean {
+        val sinceAsked = n - askedAt
+        if (!state.isPlaying || sinceAsked < STAND_IN_AFTER_MS) return false
+        if (state.progressMs > sinceAsked + STAND_IN_SLACK_MS) return false
+        val before = beforeAsking ?: return true
+        return before.track?.uri != state.track?.uri || state.progressMs < before.progressMs
+    }
+
+    /** How alike two songs are, for the debug log. Song names are left out. */
+    private fun compare(wanted: Track, track: Track) =
+        "same artist: ${shareAnArtist(wanted, track)}, same title: ${sameTitle(wanted, track)}, " +
+            "lengths ${wanted.durationMs / 1000} s and ${track.durationMs / 1000} s"
+
     /** Reacts to what Spotify says is playing. Returns a message if the session should end. */
     private suspend fun process(state: PlaybackState?): String? {
         val n = now()
-        val playing = state?.track?.let { queueIndexOf(it) }
+        val playing = state?.track?.let { queueIndexOf(it) } ?: state?.let { standInFor(it, n) }
 
         // Just after an Undo, Spotify can still report the song it was on. Give it a moment.
         if (index < 0 && playing != null && playing in leftover && n - askedAt < SETTLE_MS) return null
@@ -547,8 +621,10 @@ class SkipRunner(
                     retriedStart = true
                     DebugLog.e("Nothing playing ${waited / 1000} s after play (Spotify reports: ${describe(state)}); asking again")
                     status("Nudging Spotify…")
+                    beforeAsking = state
                     quietly { client.transferPlayback(deviceId) }
                     client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
+                    askedAt = now()
                     return null
                 }
                 if (waited > START_TIMEOUT_MS) {
@@ -563,14 +639,19 @@ class SkipRunner(
                 return null
             }
             if (lostSince == 0L) lostSince = n
-            if (n - lostSince < LOST_GRACE_MS) return null
+            // Right after a skip, a song that isn't ours can't be a late report of the old one.
+            val grace = if (skipRequestedAt != 0L && state?.track != null) LOST_AFTER_SKIP_MS else LOST_GRACE_MS
+            if (n - lostSince < grace) return null
             // Spotify moved on to a song that isn't ours, for example one from its own Up Next
             // queue. Take back over once per song before giving up.
             val other = state?.track
             if (other != null && !recoveredThisSong) {
                 recoveredThisSong = true
-                val target = if (skipRequestedAt != 0L || index in decided) index + 1 else index
-                DebugLog.e("Spotify is playing ${other.uri} (context ${state?.contextUri ?: "none"}), not a song from this session; going back to song ${target + 1}")
+                // A song that played to its end is done, even if its countdown wasn't.
+                val ended = songEndsAt != 0L && lostSince >= songEndsAt
+                val target = if (skipRequestedAt != 0L || index in decided || ended) index + 1 else index
+                DebugLog.e("Spotify is playing ${other.uri} (context ${state?.contextUri ?: "none"}), not a song from this session; going back to song ${target + 1}" +
+                    (queue.getOrNull(target)?.track?.let { ", ${it.uri} (${compare(it, other)})" } ?: ""))
                 if (target >= queue.size) return "That's every song. You kept ${Session.ui.value.keptCount}."
                 status("Spotify wandered off. Getting back on track…")
                 playFrom(target)
@@ -705,7 +786,7 @@ class SkipRunner(
     private fun describe(state: PlaybackState?): String = when {
         state == null -> "nothing"
         state.track == null -> "no song, playing=${state.isPlaying}"
-        else -> "a song not in this session, playing=${state.isPlaying}, context=${state.contextUri ?: "none"}"
+        else -> "${state.track.uri}, not in this session, ${state.progressMs / 1000} s in, playing=${state.isPlaying}, context=${state.contextUri ?: "none"}"
     }
 
     private fun status(text: String) = Session.update { it.copy(status = text) }
@@ -747,6 +828,15 @@ class SkipRunner(
         const val START_RETRY_MS = 8_000L
         const val START_TIMEOUT_MS = 30_000L
         const val LOST_GRACE_MS = 6_000L
+        const val LOST_AFTER_SKIP_MS = 3_500L
+        /** Two copies of the same recording can differ in length by about this much. */
+        const val SAME_LENGTH_MS = 2_000L
+        /** How long after asking for a song an unknown one can be taken as standing in for it. */
+        const val STAND_IN_AFTER_MS = 1_500L
+        /** How much further in than expected a song that just started may be reported. */
+        const val STAND_IN_SLACK_MS = 1_500L
+        /** The parts of a title that differ between copies: "(feat. …)", "[Live]", "- Remastered 2011". */
+        val TITLE_EXTRAS = Regex("""\s*[(\[].*?[)\]]|\s+-\s.*$""")
         const val SKIP_TIMEOUT_MS = 8_000L
         const val MIN_AFTER_RESUME_MS = 3_000L
         /** How long before a skip the nudge comes. */
