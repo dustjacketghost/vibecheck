@@ -77,6 +77,7 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 - It checks what's playing every few seconds, not every second, to stay well within Spotify's request limits. It checks once more right before skipping, so it never skips a song you've already moved past. For the first few seconds after a skip it checks twice a second, so the countdown starts as soon as the new song does.
 - With clean-up on, playlist changes happen in the background, one at a time, while the next song starts.
 - A foreground service and a partial wake lock keep the timer running while the screen is off. Both are released when the session ends.
+- Genres in Stats come from [MusicBrainz](https://musicbrainz.org), a free music database, because Spotify no longer shares them. VibeCheck sends it only the Spotify links of the artists you've heard, one request a second, and saves the answers on your phone.
 - If Spotify moves away from the playlist, for example because the playlist ended or you started something else, VibeCheck stops on its own.
 
 ## Project layout
@@ -88,6 +89,7 @@ app/src/main/java/app/vibecheck/
 ├── data/Prefs.kt            Settings and tokens saved on the phone
 ├── spotify/SpotifyAuth.kt   PKCE login
 ├── spotify/SpotifyClient.kt Spotify Web API calls
+├── data/MusicBrainz.kt      Genres for Stats, from MusicBrainz
 ├── session/SkipRunner.kt    The listen → decide → skip loop
 ├── session/SessionService.kt Background service and notification buttons
 ├── ui/SessionScreen.kt      The swipe card, ring timer and buttons

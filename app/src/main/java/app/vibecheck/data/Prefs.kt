@@ -91,6 +91,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("stats_copied_history", false)
         set(value) = sp.edit { putBoolean("stats_copied_history", value) }
 
+    /** True once the "no genres" answers saved from Spotify are cleared, so MusicBrainz gets asked instead. */
+    var genresFromMusicBrainz: Boolean
+        get() = sp.getBoolean("genres_from_musicbrainz", false)
+        set(value) = sp.edit { putBoolean("genres_from_musicbrainz", value) }
+
     /** StatKey names of the stats hidden on the Stats page. */
     var hiddenStats: Set<String>
         get() = sp.getStringSet("hidden_stats", null)?.toSet() ?: emptySet()

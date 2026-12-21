@@ -310,7 +310,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         return out
     }
 
-    // ---------- Genres, for Stats ----------
+    // ---------- Artists, for the genres in Stats ----------
 
     /** The artist ids of each song, by song id. Songs Spotify doesn't return are left out. */
     suspend fun trackArtistIds(trackIds: List<String>): Map<String, List<String>> {
@@ -321,18 +321,6 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
             out[id] = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.str("id") }
         }
         several("/tracks", "tracks", trackIds, ::read)
-        return out
-    }
-
-    /** The genres Spotify lists for each artist, by artist id. Many artists have none. */
-    suspend fun artistGenres(artistIds: List<String>): Map<String, List<String>> {
-        val out = mutableMapOf<String, List<String>>()
-        fun read(o: JSONObject) {
-            val id = o.str("id") ?: return
-            val arr = o.optJSONArray("genres")
-            out[id] = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { g -> g.isNotBlank() } }
-        }
-        several("/artists", "artists", artistIds, ::read)
         return out
     }
 
