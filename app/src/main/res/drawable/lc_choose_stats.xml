@@ -1,20 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- lucide:eye (Lucide, ISC license) -->
+<!-- fa7-solid:filter (Font Awesome Free by Fonticons, CC BY 4.0) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="640"
+    android:viewportHeight="640">
     <path
-        android:pathData="M2.062 12.348a1 1 0 0 1 0-.696a10.75 10.75 0 0 1 19.876 0a1 1 0 0 1 0 .696a10.75 10.75 0 0 1-19.876 0"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M9.0 12.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:pathData="M96 128c-12.9 0-24.6 7.8-29.6 19.8s-2.2 25.7 7 34.8L256 365.3V480c0 8.5 3.4 16.6 9.4 22.6l64 64c9.2 9.2 22.9 11.9 34.9 6.9S384 556.9 384 544V365.3l182.6-182.6c9.2-9.2 11.9-22.9 6.9-34.9S556.9 128 544 128z"
+        android:fillColor="#FFFFFFFF" />
 </vector>
