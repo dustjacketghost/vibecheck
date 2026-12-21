@@ -195,7 +195,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The last 100 songs kept or skipped, newest first. Refreshed with [loadHistory]. */
+    /** Every song kept or skipped, newest first. Refreshed with [loadHistory]. */
     var history by mutableStateOf<List<HistoryItem>>(emptyList())
         private set
     /** The History item being changed right now (put back, kept, unkept or played), if any. */
@@ -203,6 +203,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** A short note shown at the bottom of History, with an Undo when the change can be taken back. */
     var historyNotice by mutableStateOf<HistoryNotice?>(null)
+
+    /** How History is shown: a HistoryView name (list, cover wall or timeline). Remembered between visits. */
+    var historyView by mutableStateOf(prefs.historyView)
+        private set
+
+    fun updateHistoryView(name: String) {
+        historyView = name
+        prefs.historyView = name
+    }
 
     fun loadHistory() {
         viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
@@ -362,7 +371,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun logOut() {
         prefs.clearTokens()
         playlistCache.clearAll()
-        SongHistory.clear()
+        viewModelScope.launch(Dispatchers.IO) { SongHistory.clear() }
         history = emptyList()
         loggedIn = false
         playlists = emptyList()

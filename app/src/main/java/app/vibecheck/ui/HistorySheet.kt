@@ -1,6 +1,25 @@
 package app.vibecheck.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -50,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.HistoryItem
-import app.vibecheck.data.SongHistory
 import coil.compose.AsyncImage
 import java.text.DateFormat
 import java.util.Calendar
@@ -74,6 +92,23 @@ private enum class HistoryFilter(val label: String, val emptyText: String) {
     }
 }
 
+/** The three ways History can be shown, switched with the icons beside the title. */
+internal enum class HistoryView(val label: String) {
+    LIST("List"),
+    WALL("Cover wall"),
+    TIMELINE("Timeline");
+
+    val icon: ImageVector
+        @Composable get() = when (this) {
+            LIST -> Lucide.ViewList
+            WALL -> Lucide.ViewWall
+            TIMELINE -> Lucide.ViewTimeline
+        }
+}
+
+/** Songs marked as removed from their playlist use this orange in the cover wall and timeline. */
+private val RemovedOrange = Color(0xFFF2994A)
+
 /** One row of the History list: a day-and-playlist header, or a song. */
 private sealed interface HistoryLine {
     data class Header(val text: String, val id: Int) : HistoryLine
@@ -81,8 +116,8 @@ private sealed interface HistoryLine {
 }
 
 /**
- * The last 100 songs kept or skipped, with album covers, filters, and a way to put back a song
- * that was removed. Songs are grouped under a header for each day and playlist.
+ * Every song kept or skipped, with album covers, filters, and a way to put back a song that was
+ * removed. Shown as a list (grouped by day and playlist), a wall of covers, or a timeline.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,10 +128,19 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+        val view = HistoryView.entries.firstOrNull { it.name == vm.historyView } ?: HistoryView.LIST
+        var opened by remember { mutableStateOf<Long?>(null) }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "History",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                ViewToggle(view) { vm.updateHistoryView(it.name) }
+            }
             Text(
-                "The last ${SongHistory.MAX} songs you kept or skipped. Removed one by mistake? Put it back.",
+                "Every song you've kept or skipped. Removed one by mistake? Put it back.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -133,6 +177,10 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(20.dp),
                 )
+            } else if (view == HistoryView.WALL) {
+                CoverWall(shown) { opened = it.time }
+            } else if (view == HistoryView.TIMELINE) {
+                Timeline(shown) { opened = it.time }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
@@ -160,6 +208,309 @@ internal fun HistorySheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        }
+        // A song tapped in the cover wall or timeline, with the same icons as the list.
+        vm.history.firstOrNull { it.time == opened }?.let { item ->
+            SongDialog(
+                item,
+                working = vm.restoring == item.time,
+                busy = vm.restoring != null,
+                onDismiss = { opened = null },
+                onPlay = { opened = null; vm.playAgain(context, item) },
+                onPutBack = { opened = null; vm.putBack(item) },
+                onKeep = { opened = null; vm.keepAfterAll(item) },
+                onUndoKeep = { opened = null; vm.undoKeep(item) },
+            )
+        }
+    }
+}
+
+/** Three icons beside the title. The one for the current view has the brand fade. */
+@Composable
+private fun ViewToggle(current: HistoryView, onPick: (HistoryView) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val accent = LocalAccent.current
+    Row(
+        Modifier
+            .border(BorderStroke(1.dp, colors.outlineVariant), RoundedCornerShape(24.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        HistoryView.entries.forEach { v ->
+            val on = v == current
+            Box(
+                Modifier
+                    .size(width = 44.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .then(if (on) Modifier.background(accent.gradient) else Modifier)
+                    .clickable(role = Role.Tab) { onPick(v) }
+                    .semantics {
+                        selected = on
+                        contentDescription = "${v.label} view"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    v.icon,
+                    contentDescription = null,
+                    tint = if (on) accent.onGradient else colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Covers four across with no words, under the same day-and-playlist headers as the list.
+ * Kept songs stay bright; skipped ones fade back. Tap a cover to see the song and its icons.
+ */
+@Composable
+private fun CoverWall(items: List<HistoryItem>, onOpen: (HistoryItem) -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        gridItems(
+            withHeaders(items),
+            key = { line ->
+                when (line) {
+                    is HistoryLine.Header -> "h:${line.id}"
+                    is HistoryLine.Song -> line.item.time
+                }
+            },
+            span = { line -> if (line is HistoryLine.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+        ) { line ->
+            when (line) {
+                is HistoryLine.Header -> Box(Modifier.padding(top = 10.dp, bottom = 4.dp)) { SectionHeader(line.text) }
+                is HistoryLine.Song -> WallCover(line.item) { onOpen(line.item) }
+            }
+        }
+    }
+}
+
+private val fadedCover = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.3f) })
+
+@Composable
+private fun WallCover(item: HistoryItem, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.surfaceVariant)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "${item.trackName}, ${item.artists}. ${describe(item)}" },
+    ) {
+        AsyncImage(
+            model = item.imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = if (item.kept) null else fadedCover,
+            alpha = if (item.kept) 1f else 0.55f,
+            modifier = Modifier.fillMaxSize(),
+        )
+        StatusMark(item, Modifier.align(Alignment.BottomEnd).padding(4.dp), size = 22.dp)
+    }
+}
+
+/** A small round mark: the Keep heart for kept songs, the Skip icon for skipped (orange if removed). */
+@Composable
+private fun StatusMark(item: HistoryItem, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp) {
+    val colors = MaterialTheme.colorScheme
+    val tint = statusColor(item)
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(colors.surface.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (item.kept) Lucide.Keep else Lucide.Skip, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.62f))
+    }
+}
+
+@Composable
+private fun statusColor(item: HistoryItem): Color {
+    val colors = MaterialTheme.colorScheme
+    return when {
+        item.kept -> colors.primary
+        item.removed && !item.restored -> RemovedOrange
+        else -> colors.onSurfaceVariant
+    }
+}
+
+/** A run of songs from one playlist with no long break, shown as one heading on the timeline. */
+private sealed interface TimelineLine {
+    data class Session(val playlist: String, val meta: String, val id: Long) : TimelineLine
+    data class Song(val item: HistoryItem, val showTime: Boolean) : TimelineLine
+}
+
+/** A new session starts when the playlist changes or there's a break of more than 30 minutes. */
+private fun sessions(items: List<HistoryItem>): List<TimelineLine> {
+    val groups = mutableListOf<MutableList<HistoryItem>>()
+    for (item in items) {
+        val last = groups.lastOrNull()?.lastOrNull()
+        if (last == null || last.sourceId != item.sourceId || last.time - item.time > 30 * 60_000L) {
+            groups += mutableListOf(item)
+        } else {
+            groups.last() += item
+        }
+    }
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT)
+    val lines = mutableListOf<TimelineLine>()
+    for (group in groups) {
+        val newest = group.first()
+        val oldest = group.last()
+        val span = if (group.size == 1) time.format(Date(newest.time))
+        else "${time.format(Date(oldest.time))} to ${time.format(Date(newest.time))}"
+        val kept = group.count { it.kept }
+        val songs = if (group.size == 1) "1 song" else "${group.size} songs"
+        lines += TimelineLine.Session(newest.sourceName, "${dayLabel(newest.time)} $span · $songs · $kept kept", newest.time)
+        var lastMinute: String? = null
+        for (item in group) {
+            val minute = time.format(Date(item.time))
+            lines += TimelineLine.Song(item, showTime = minute != lastMinute)
+            lastMinute = minute
+        }
+    }
+    return lines
+}
+
+/** One line down the left with a dot for every song, and a heading for each listening session. */
+@Composable
+private fun Timeline(items: List<HistoryItem>, onOpen: (HistoryItem) -> Unit) {
+    LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)) {
+        items(sessions(items), key = { line ->
+            when (line) {
+                is TimelineLine.Session -> "s:${line.id}"
+                is TimelineLine.Song -> line.item.time
+            }
+        }) { line ->
+            when (line) {
+                is TimelineLine.Session -> TimelineSession(line)
+                is TimelineLine.Song -> TimelineSong(line) { onOpen(line.item) }
+            }
+        }
+    }
+}
+
+private val timeColumn = 52.dp
+private val dotColumn = 28.dp
+
+/** Draws the timeline's line down the middle of the dot column. */
+@Composable
+private fun Modifier.timelineLine(): Modifier {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    return drawBehind {
+        val x = (timeColumn + 12.dp + dotColumn / 2).toPx()
+        drawLine(line, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+    }
+}
+
+@Composable
+private fun TimelineSession(line: TimelineLine.Session) {
+    val accent = LocalAccent.current
+    Row(
+        Modifier.fillMaxWidth().timelineLine().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Spacer(Modifier.width(timeColumn))
+        Box(Modifier.width(dotColumn), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(accent.gradient))
+        }
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+            Text(line.playlist, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line.meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun TimelineSong(line: TimelineLine.Song, onClick: () -> Unit) {
+    val item = line.item
+    val colors = MaterialTheme.colorScheme
+    val tint = statusColor(item)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .timelineLine()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            if (line.showTime) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.time)) else "",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.width(timeColumn),
+        )
+        Box(Modifier.width(dotColumn), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainerLow)
+                    .border(2.dp, tint, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (item.kept) Lucide.Keep else Lucide.Skip, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+            }
+        }
+        AsyncImage(
+            model = item.imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceVariant),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(item.trackName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${item.artists} · ${describe(item)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The song's row from the list, in a small card, so the cover wall and timeline get the same icons. */
+@Composable
+private fun SongDialog(
+    item: HistoryItem,
+    working: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onPlay: () -> Unit,
+    onPutBack: () -> Unit,
+    onKeep: () -> Unit,
+    onUndoKeep: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "${dayLabel(item.time)} · ${item.sourceName}".uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                HistoryRow(item, working, busy, onPlay, onPutBack, onKeep, onUndoKeep)
+            }
         }
     }
 }

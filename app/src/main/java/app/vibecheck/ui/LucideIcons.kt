@@ -28,6 +28,12 @@ object Lucide {
     /** History: play a song again, shown on its cover. */
     val PlayAgain: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_play_again)
     val Keep: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_keep)
+    /** History: switch to the song list. */
+    val ViewList: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_list)
+    /** History: switch to the wall of covers. */
+    val ViewWall: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_wall)
+    /** History: switch to the timeline. */
+    val ViewTimeline: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_timeline)
     val LogOut: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_log_out)
     val Pause: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_pause)
     val Play: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_play)

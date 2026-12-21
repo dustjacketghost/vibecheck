@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_button_labels", true)
         set(value) = sp.edit { putBoolean("show_button_labels", value) }
 
+    /** A HistoryView name: how History was last shown (list, cover wall or timeline). */
+    var historyView: String?
+        get() = sp.getString("history_view", null)
+        set(value) = sp.edit { putString("history_view", value) }
+
     /** 0 = start each song from the beginning, otherwise jump this far in (percent). */
     var startPercent: Int
         get() = sp.getInt(KEY_START, 0)

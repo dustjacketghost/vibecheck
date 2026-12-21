@@ -374,7 +374,7 @@ private fun AppTab(vm: MainViewModel, onShowHistory: () -> Unit) {
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
-            ActionRow(Lucide.History, "History", "The last 100 songs, with Put back", onShowHistory)
+            ActionRow(Lucide.History, "History", "Every song you've kept or skipped, with Put back", onShowHistory)
             HorizontalDivider()
             ActionRow(Lucide.Reload, "Reload playlists", if (vm.loading) "Loading…" else "Get your latest playlists from Spotify", vm::loadPlaylists)
             HorizontalDivider()
