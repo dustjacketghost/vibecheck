@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rounds the album art's corners (Android 12 and later), and shows while the art loads. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_button" />
+    <corners android:radius="16dp" />
+</shape>

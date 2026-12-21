@@ -9,7 +9,8 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Keep** stops the countdown so the song plays through.
 - **Like** saves the song to your Liked Songs. **Add to…** adds it to any of your playlists. Both also keep the song.
 - **Skip now** moves on right away.
-- It keeps working with the screen off. A notification shows the countdown and has **Keep**, **Like** and **Skip** buttons, so you can decide from the lock screen.
+- It keeps working with the screen off. On Android 13 and later, VibeCheck gets its own card in the media controls at the top of the notification shade and on the lock screen: album art, the countdown as the progress bar, a big **Pause** button, **Keep** on the left, **Skip** on the right, and **Stop** and **Undo** next to them. Spotify's own card stays too; swipe sideways between them. On older Android versions it's a notification with Keep, Pause and Skip buttons.
+- **Home-screen widget:** long-press your home screen, tap **Widgets** and add VibeCheck. During a session it shows the song, its album art, the countdown and Skip, Undo, Pause and Keep buttons, in the same order as the listening page. It has no background, so it sits right on your wallpaper. The rest of the time its **Listen** button opens VibeCheck and starts your default playlist.
 - Pausing Spotify pauses the countdown too.
 
 ## What you need

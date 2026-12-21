@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">VibeCheck</string>
+    <string name="widget_description">Keep, pause or skip songs without opening VibeCheck</string>
 </resources>

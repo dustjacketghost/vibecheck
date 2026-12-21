@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep gets the brand fade, like the Keep button in the app. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <gradient
+        android:angle="0"
+        android:startColor="@color/brand_green"
+        android:centerColor="@color/brand_mid"
+        android:endColor="@color/brand_purple" />
+</shape>

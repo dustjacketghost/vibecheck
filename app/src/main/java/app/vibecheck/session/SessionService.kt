@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.core.content.ContextCompat
 import app.vibecheck.MainActivity
 import app.vibecheck.R
@@ -19,6 +20,7 @@ import app.vibecheck.data.DebugLog
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.SpotifyClient
+import app.vibecheck.widget.VibeCheckWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,13 +34,17 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps a session running with the screen off. Android requires a visible notification
- * for this, so the notification doubles as a remote: Keep, Pause and Skip.
+ * for this, so the notification doubles as a remote: Keep, Pause and Skip. It's a media
+ * notification, so on Android 13 and later it shows as VibeCheck's own card in the media
+ * controls at the top of the notification shade (see [MediaCard]). The home-screen widget
+ * is kept in step from here too.
  */
 class SessionService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var mediaCard: MediaCard
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,15 +58,28 @@ class SessionService : Service() {
                 description = "Shows the countdown with Keep, Pause and Skip buttons"
             }
         )
+        mediaCard = MediaCard(this, scope, openAppIntent())
         scope.launch {
             Session.ui
-                .map { listOf(it.running, it.track?.id, it.secondsLeft, it.kept, it.liked, it.paused, it.status) }
-                .distinctUntilChanged()
-                .collect {
-                    val ui = Session.ui.value
-                    if (ui.running) manager.notify(NOTIFICATION_ID, buildNotification(ui))
+                .map {
+                    listOf(
+                        it.running, it.track?.id, it.secondsLeft, it.kept, it.liked, it.paused, it.status,
+                        it.listenSeconds, it.undoLabel, it.playlist?.name,
+                    )
                 }
+                .distinctUntilChanged()
+                .collect { refresh() }
         }
+    }
+
+    /** Brings the notification, the media card and the widget up to date. */
+    private fun refresh() {
+        val ui = Session.ui.value
+        mediaCard.update(ui, onArtLoaded = ::refresh)
+        if (ui.running) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(ui))
+        }
+        VibeCheckWidget.show(this, ui, mediaCard.art)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -70,9 +89,11 @@ class SessionService : Service() {
                 Session.pending = null
                 if (config != null) startSession(config) else stopSelf()
             }
-            ACTION_KEEP -> Session.send(Command.Keep)
+            // A song that's already kept stays put, like the dimmed Keep button in the app.
+            ACTION_KEEP -> if (!Session.ui.value.kept) Session.send(Command.Keep)
             ACTION_PAUSE -> Session.send(Command.TogglePause)
             ACTION_SKIP -> Session.send(Command.SkipNow)
+            ACTION_UNDO -> Session.send(Command.Undo)
             ACTION_STOP -> stopSession()
         }
         if (runJob?.isActive != true && intent?.action != ACTION_START) stopSelf()
@@ -154,6 +175,9 @@ class SessionService : Service() {
         releaseWakeLock()
         Session.runner = null
         Session.update { if (it.running) it.copy(running = false, secondsLeft = null) else it }
+        mediaCard.release()
+        // Back to the Listen button.
+        VibeCheckWidget.show(this, Session.ui.value, art = null)
         super.onDestroy()
     }
 
@@ -177,39 +201,46 @@ class SessionService : Service() {
             ui.status.isNotBlank() -> ui.status
             else -> track.artists
         }
-        val openApp = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(openApp)
+            .setLargeIcon(mediaCard.art)
+            .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
+        // These buttons are for Android 12 and older. Android 13 and later draw the media card's
+        // buttons from the media session instead (see MediaCard).
         var actions = 0
         if (track != null) {
-            if (!ui.kept) { builder.addAction(0, "Keep", serviceIntent(ACTION_KEEP, 1)); actions++ }
-            builder.addAction(0, if (ui.paused) "Play" else "Pause", serviceIntent(ACTION_PAUSE, 2)); actions++
-            builder.addAction(0, "Skip", serviceIntent(ACTION_SKIP, 3)); actions++
+            if (!ui.kept) { builder.addAction(R.drawable.lc_keep, "Keep", buttonIntent(this, ACTION_KEEP)); actions++ }
+            builder.addAction(
+                if (ui.paused) R.drawable.lc_play else R.drawable.lc_pause,
+                if (ui.paused) "Play" else "Pause",
+                buttonIntent(this, ACTION_PAUSE),
+            )
+            actions++
+            builder.addAction(R.drawable.lc_skip, "Skip", buttonIntent(this, ACTION_SKIP)); actions++
         }
-        if (actions < 3) builder.addAction(0, "Stop", serviceIntent(ACTION_STOP, 4))
+        if (actions < 3) { builder.addAction(R.drawable.lc_stop, "Stop", buttonIntent(this, ACTION_STOP)); actions++ }
+        builder.setStyle(
+            MediaStyle()
+                .setMediaSession(mediaCard.session.sessionToken)
+                .setShowActionsInCompactView(*IntArray(minOf(actions, 3)) { it })
+        )
         return builder.build()
     }
 
-    private fun serviceIntent(action: String, requestCode: Int): PendingIntent =
-        PendingIntent.getService(
-            this, requestCode,
-            Intent(this, SessionService::class.java).setAction(action),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        this, 0,
+        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
@@ -234,10 +265,19 @@ class SessionService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val STOP_GRACE_MS = 3_000L
         private const val ACTION_START = "app.vibecheck.START"
-        private const val ACTION_KEEP = "app.vibecheck.KEEP"
-        private const val ACTION_PAUSE = "app.vibecheck.PAUSE"
-        private const val ACTION_SKIP = "app.vibecheck.SKIP"
-        private const val ACTION_STOP = "app.vibecheck.STOP"
+        const val ACTION_KEEP = "app.vibecheck.KEEP"
+        const val ACTION_PAUSE = "app.vibecheck.PAUSE"
+        const val ACTION_SKIP = "app.vibecheck.SKIP"
+        const val ACTION_UNDO = "app.vibecheck.UNDO"
+        const val ACTION_STOP = "app.vibecheck.STOP"
+
+        /** What the buttons in the notification and widget send here. */
+        fun buttonIntent(context: Context, action: String): PendingIntent =
+            PendingIntent.getService(
+                context, action.hashCode(),
+                Intent(context, SessionService::class.java).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
         fun start(context: Context, config: SessionConfig) {
             Session.pending = config
             val intent = Intent(context, SessionService::class.java).setAction(ACTION_START)
