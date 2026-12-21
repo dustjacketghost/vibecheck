@@ -21,6 +21,9 @@ import app.vibecheck.data.StatsPeriod
 import app.vibecheck.data.StatsReport
 import app.vibecheck.data.Prefs
 import app.vibecheck.session.Command
+import app.vibecheck.session.Haptic
+import app.vibecheck.session.HapticStrength
+import app.vibecheck.session.Haptics
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
@@ -62,6 +65,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
         private set
+    var hapticStrength by mutableStateOf(HapticStrength.fromName(prefs.hapticStrength))
+        private set
+    var nudgeBeforeSkip by mutableStateOf(prefs.nudgeBeforeSkip)
+        private set
+    private val haptics = Haptics(app)
     var accent by mutableStateOf(Accent.fromName(prefs.accent))
         private set
 
@@ -595,6 +603,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateShowButtonLabels(show: Boolean) {
         showButtonLabels = show
         prefs.showButtonLabels = show
+    }
+
+    /** Vibrates for something just tapped or swiped, unless vibration is off. */
+    fun vibrate(haptic: Haptic) = haptics.play(haptic)
+
+    /** Also plays a sample, so the strengths can be compared by feel. */
+    fun updateHapticStrength(strength: HapticStrength) {
+        hapticStrength = strength
+        prefs.hapticStrength = strength.name
+        haptics.play(Haptic.KEEP)
+    }
+
+    /** Turning it on plays the nudge once, to show what to expect. */
+    fun updateNudgeBeforeSkip(on: Boolean) {
+        nudgeBeforeSkip = on
+        prefs.nudgeBeforeSkip = on
+        if (on) haptics.play(Haptic.NUDGE)
     }
 
     fun updateExtraSeconds(seconds: Int) {
