@@ -61,12 +61,25 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_SORT, null)
         set(value) = sp.edit { putString(KEY_SORT, value) }
 
-    /** The playlist kept songs move to when cleaning up [playlistId], or null when clean-up is off. */
-    fun keepersFor(playlistId: String): String? = sp.getString("keepers_$playlistId", null)
+    /** The playlist the Listen button plays, picked in Settings. */
+    var defaultPlaylistId: String?
+        get() = sp.getString("default_playlist", null)
+        set(value) = sp.edit { putString("default_playlist", value) }
 
-    fun setKeepersFor(playlistId: String, keepersId: String?) = sp.edit {
-        if (keepersId == null) remove("keepers_$playlistId") else putString("keepers_$playlistId", keepersId)
-    }
+    /** Its name, so the home screen can show it before playlists finish loading. */
+    var defaultPlaylistName: String?
+        get() = sp.getString("default_playlist_name", null)
+        set(value) = sp.edit { putString("default_playlist_name", value) }
+
+    /** Remove skipped songs and move kept ones while listening. Off unless turned on in Settings. */
+    var cleanUp: Boolean
+        get() = sp.getBoolean("clean_up", false)
+        set(value) = sp.edit { putBoolean("clean_up", value) }
+
+    /** Where kept songs move when [cleanUp] is on: a playlist id, or Liked Songs. */
+    var keepersId: String?
+        get() = sp.getString("keepers_id", null)
+        set(value) = sp.edit { putString("keepers_id", value) }
 
     /** When VibeCheck last looked for an update (milliseconds since 1970). */
     var lastUpdateCheck: Long

@@ -1,0 +1,412 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package app.vibecheck.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.vibecheck.MainViewModel
+import app.vibecheck.session.SortOrder
+import app.vibecheck.spotify.Playlist
+import app.vibecheck.update.Updater
+
+private enum class SettingsTab(val label: String) { PLAYLIST("Playlist"), LISTENING("Listening"), LOOK("Look"), APP("App") }
+
+/** Settings, split into four tabs. Opened from the Settings pill on the home screen. */
+@Composable
+internal fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onShowHistory: () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.PLAYLIST) }
+    BackHandler(onBack = onBack)
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Lucide.Back, contentDescription = "Back")
+            }
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        }
+        TabBar(tab) { tab = it }
+        when (tab) {
+            SettingsTab.PLAYLIST -> PlaylistTab(vm)
+            SettingsTab.LISTENING -> TabColumn { SettingsCard { ListenControls(vm) } }
+            SettingsTab.LOOK -> TabColumn {
+                SettingsCard {
+                    ColorPicker(vm)
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    SwitchRow("Show button labels", "The words under Skip, Undo, Pause and Keep.", vm.showButtonLabels, vm::updateShowButtonLabels)
+                }
+            }
+            SettingsTab.APP -> AppTab(vm, onShowHistory)
+        }
+    }
+}
+
+/** Four tabs in a rounded bar; the open one fills with the accent's fade. */
+@Composable
+private fun TabBar(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val accent = LocalAccent.current
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SettingsTab.entries.forEach { t ->
+            val on = t == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(if (on) Modifier.background(accent.gradient) else Modifier)
+                    .clickable { onSelect(t) }
+                    .semantics {
+                        role = Role.Tab
+                        this.selected = on
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    t.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (on) accent.onGradient else colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabColumn(content: @Composable () -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) { item { content() } }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** A small square with the brand fade and headphones, standing in for playlist art. */
+@Composable
+private fun PlaylistThumb() {
+    val accent = LocalAccent.current
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(accent.gradient),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Lucide.Headphones, contentDescription = null, tint = accent.onGradient, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Options for the default playlist, then every playlist to pick a new default from. */
+@Composable
+private fun PlaylistTab(vm: MainViewModel) {
+    val colors = MaterialTheme.colorScheme
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    val current = vm.defaultPlaylist
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (current != null) {
+            item { PlaylistOptions(vm, current) }
+        }
+        item {
+            Text(
+                if (current == null) "Pick the playlist the Listen button plays" else "Change playlist",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search your playlists") },
+                leadingIcon = { Icon(Lucide.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (vm.loading && vm.playlists.isEmpty()) {
+            item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+        }
+        items(shown, key = { it.id }) { playlist ->
+            val picked = playlist.id == vm.defaultPlaylistId
+            Surface(
+                onClick = { vm.updateDefaultPlaylist(playlist) },
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().semantics { selected = picked },
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PlaylistThumb()
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            playlist.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text("${playlist.trackCount} songs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    if (picked) Icon(Lucide.Check, contentDescription = "Selected", tint = colors.primary)
+                }
+            }
+        }
+        if (!vm.loading && vm.playlists.isEmpty()) {
+            item {
+                Text(
+                    "No playlists yet. Make one in Spotify, then tap Reload playlists in the App tab.",
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Play order, clean-up and reload for the default playlist. */
+@Composable
+private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
+    val colors = MaterialTheme.colorScheme
+    val editable = vm.canEdit(playlist)
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    var keepersMenuOpen by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+
+    SettingsCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PlaylistThumb()
+            Column(Modifier.weight(1f)) {
+                Text("Listen plays", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${playlist.trackCount} songs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+        Text("Play in this order", style = MaterialTheme.typography.titleMedium)
+        Box {
+            OutlinedButton(onClick = { sortMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(vm.sortOrder.label, modifier = Modifier.weight(1f))
+                Icon(Lucide.Dropdown, contentDescription = null)
+            }
+            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                SortOrder.entries.forEach { order ->
+                    DropdownMenuItem(
+                        text = { Text(order.label) },
+                        trailingIcon = { if (order == vm.sortOrder) Icon(Lucide.Check, contentDescription = "Selected") },
+                        onClick = {
+                            vm.updateSortOrder(order)
+                            sortMenuOpen = false
+                        },
+                    )
+                }
+            }
+        }
+
+        if (vm.hasSavedSongs(playlist)) {
+            SwitchRow(
+                "Reload songs next time",
+                "VibeCheck reuses the songs it saved while the playlist is unchanged. Turn this on if they look wrong.",
+                vm.reloadSongs,
+                { vm.reloadSongs = it },
+            )
+        }
+
+        SwitchRow(
+            "Clean up as I go",
+            if (editable) {
+                "Skipped songs are removed from this playlist. Kept songs move to the playlist you pick, or to Liked Songs. Undo puts a song back."
+            } else {
+                "Only works on playlists you own or collaborate on."
+            },
+            vm.cleanUp && editable,
+            vm::updateCleanUp,
+            enabled = editable,
+        )
+
+        if (vm.cleanUp && editable) {
+            Text("Move kept songs to", style = MaterialTheme.typography.titleMedium)
+            Box {
+                OutlinedButton(onClick = { keepersMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        vm.keepers?.name ?: "Choose a playlist",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(Lucide.Dropdown, contentDescription = null)
+                }
+                DropdownMenu(expanded = keepersMenuOpen, onDismissRequest = { keepersMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("New playlist called Keepers") },
+                        leadingIcon = { Icon(Lucide.Plus, contentDescription = null) },
+                        onClick = {
+                            keepersMenuOpen = false
+                            creating = true
+                            vm.createKeepersPlaylist("Keepers") { created ->
+                                if (created != null) vm.updateKeepers(created)
+                                creating = false
+                            }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Playlist.LikedSongs.name) },
+                        leadingIcon = { Icon(Lucide.Keep, contentDescription = null) },
+                        trailingIcon = { if (vm.keepers?.isLikedSongs == true) Icon(Lucide.Check, contentDescription = "Selected") },
+                        onClick = {
+                            vm.updateKeepers(Playlist.LikedSongs)
+                            keepersMenuOpen = false
+                        },
+                    )
+                    vm.editablePlaylists.filter { it.id != playlist.id }.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            trailingIcon = { if (option.id == vm.keepers?.id) Icon(Lucide.Check, contentDescription = "Selected") },
+                            onClick = {
+                                vm.updateKeepers(option)
+                                keepersMenuOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+            if (creating) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** History, reloading playlists, updates, the debug log and logging out. */
+@Composable
+private fun AppTab(vm: MainViewModel, onShowHistory: () -> Unit) {
+    val context = LocalContext.current
+    TabColumn {
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            ActionRow(Lucide.History, "History", "The last 100 songs, with Put back", onShowHistory)
+            HorizontalDivider()
+            ActionRow(Lucide.Reload, "Reload playlists", if (vm.loading) "Loading…" else "Get your latest playlists from Spotify", vm::loadPlaylists)
+            HorizontalDivider()
+            ActionRow(
+                Lucide.Update,
+                if (vm.checkingForUpdate) "Checking…" else "Check for updates",
+                "Version ${Updater.currentVersion}",
+            ) { if (!vm.checkingForUpdate) vm.checkForUpdate(force = true) }
+            HorizontalDivider()
+            ActionRow(Lucide.Debug, "Share debug log", "Send it to Claude when something goes wrong") { shareDebugLog(context) }
+            HorizontalDivider()
+            ActionRow(Lucide.LogOut, "Log out", null, vm::logOut)
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String?, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}

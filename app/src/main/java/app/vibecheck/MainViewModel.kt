@@ -80,14 +80,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.sortOrder = order.name
     }
 
-    /** The keepers playlist last used when cleaning up [source], if it still exists. */
-    fun keepersFor(source: Playlist): Playlist? =
-        prefs.keepersFor(source.id)?.let { id ->
+    // ---------- What the Listen button plays ----------
+
+    var defaultPlaylistId by mutableStateOf(prefs.defaultPlaylistId)
+        private set
+    var defaultPlaylistName by mutableStateOf(prefs.defaultPlaylistName)
+        private set
+
+    /** The default playlist, once playlists have loaded. */
+    val defaultPlaylist: Playlist?
+        get() = playlists.firstOrNull { it.id == defaultPlaylistId }
+
+    fun updateDefaultPlaylist(playlist: Playlist) {
+        defaultPlaylistId = playlist.id
+        defaultPlaylistName = playlist.name
+        prefs.defaultPlaylistId = playlist.id
+        prefs.defaultPlaylistName = playlist.name
+        reloadSongs = false
+    }
+
+    var cleanUp by mutableStateOf(prefs.cleanUp)
+        private set
+
+    fun updateCleanUp(on: Boolean) {
+        cleanUp = on
+        prefs.cleanUp = on
+    }
+
+    private var keepersId by mutableStateOf(prefs.keepersId)
+
+    /** Where kept songs go when cleaning up, if it still exists. */
+    val keepers: Playlist?
+        get() = keepersId?.let { id ->
             if (id == Playlist.LIKED_SONGS_ID) Playlist.LikedSongs else playlists.firstOrNull { it.id == id }
         }
 
+    fun updateKeepers(playlist: Playlist) {
+        keepersId = playlist.id
+        prefs.keepersId = playlist.id
+    }
+
+    /** Load the default playlist's songs from Spotify next time, even if a saved copy looks current. */
+    var reloadSongs by mutableStateOf(false)
+
+    /**
+     * What the Listen button starts, or a reason it can't start yet.
+     * Clean-up only applies to playlists you can edit.
+     */
+    fun listenConfig(): Result<SessionConfig> {
+        val playlist = defaultPlaylist
+            ?: return Result.failure(IllegalStateException(if (loading) "Still loading your playlists…" else "Pick a playlist in Settings first."))
+        val cleaning = cleanUp && canEdit(playlist)
+        if (cleaning && keepers == null) return Result.failure(IllegalStateException("Pick where kept songs go in Settings first."))
+        return Result.success(SessionConfig(playlist, sortOrder, 1, if (cleaning) keepers else null, reloadSongs))
+    }
+
     fun startSession(context: Context, config: SessionConfig) {
-        prefs.setKeepersFor(config.playlist.id, config.keepers?.id)
+        reloadSongs = false
         SessionService.start(context, config)
     }
 

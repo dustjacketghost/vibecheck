@@ -2,6 +2,7 @@
 
 package app.vibecheck.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
@@ -224,31 +225,32 @@ private fun LoginScreen(vm: MainViewModel) {
 @Composable
 private fun HomeScreen(vm: MainViewModel) {
     val context = LocalContext.current
-    var query by rememberSaveable { mutableStateOf("") }
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
-    var setupFor by remember { mutableStateOf<Playlist?>(null) }
-    var showHistory by remember { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     if (showHistory) HistorySheet(vm, onDismiss = { showHistory = false })
 
-    // Ask for notification permission (Android 13+) so the Keep / Like / Skip buttons show up.
+    // Ask for notification permission (Android 13+) so the Keep / Pause / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         waitingToStart?.let { vm.startSession(context, it) }
         waitingToStart = null
     }
-    fun begin(config: SessionConfig) {
-        setupFor = null
-        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            waitingToStart = config
-            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            vm.startSession(context, config)
-        }
-    }
-
-    setupFor?.let { playlist ->
-        SessionSetupSheet(playlist, vm, onStart = { begin(it) }, onDismiss = { setupFor = null })
+    fun listen() {
+        vm.listenConfig()
+            .onSuccess { config ->
+                val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                if (needsPermission) {
+                    waitingToStart = config
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    vm.startSession(context, config)
+                }
+            }
+            .onFailure { problem ->
+                vm.message = problem.message
+                if (!vm.loading) showSettings = true
+            }
     }
 
     LaunchedEffect(Unit) {
@@ -256,57 +258,93 @@ private fun HomeScreen(vm: MainViewModel) {
     }
     // Look for an update each time the app is opened or brought back to the front.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkForUpdate() }
-    val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    if (showSettings) {
+        SettingsScreen(vm, onBack = { showSettings = false }, onShowHistory = { showHistory = true })
+        return
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val accent = LocalAccent.current
+    // The logo and pills sit in the middle of the screen, and scroll if an update card pushes them down.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
-                    IconButton(onClick = vm::loadPlaylists) { Icon(Lucide.Reload, contentDescription = "Reload playlists") }
-                    IconButton(onClick = vm::logOut) { Icon(Lucide.LogOut, contentDescription = "Log out") }
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = { showHistory = true }) { Icon(Lucide.History, contentDescription = "History") }
+            }
+            vm.update?.let { info -> UpdateCard(info, vm) }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AppTitle(height = 76.dp)
+            Spacer(Modifier.height(44.dp))
+            Surface(
+                onClick = { listen() },
+                shape = RoundedCornerShape(38.dp),
+                color = Color.Transparent,
+                contentColor = accent.onGradient,
+                modifier = Modifier.fillMaxWidth().height(76.dp).background(accent.gradient, RoundedCornerShape(38.dp)),
+            ) {
+                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Listen", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
-                AppTitle(height = 64.dp)
             }
-        }
-        vm.update?.let { info -> item { UpdateCard(info, vm) } }
-        item { SettingsCard(vm) }
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search your playlists") },
-                leadingIcon = { Icon(Lucide.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+            val playlist = vm.defaultPlaylist
+            Text(
+                when {
+                    playlist != null -> "${playlist.name} · ${playlist.trackCount} songs"
+                    vm.defaultPlaylistName != null -> vm.defaultPlaylistName!!
+                    else -> "Pick a playlist in Settings"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp, bottom = 16.dp),
             )
-        }
-        if (vm.loading && vm.playlists.isEmpty()) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Surface(
+                onClick = { showSettings = true },
+                shape = RoundedCornerShape(32.dp),
+                color = colors.surfaceContainerHigh,
+                border = BorderStroke(1.5.dp, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Lucide.Settings, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
-        items(shown, key = { it.id }) { playlist ->
-            PlaylistRow(playlist) { setupFor = playlist }
-        }
-        if (!vm.loading && vm.playlists.isEmpty()) {
-            item {
-                Text(
-                    "No playlists yet. Make one in Spotify, then tap reload.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Spacer(Modifier.height(48.dp))
+    }
+    }
+}
+
+/** How long each song plays and where it starts, plus the labels switch. The listening page's quick settings. */
+@Composable
+internal fun ListenSettings(vm: MainViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ListenControls(vm)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Show button labels", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Switch(checked = vm.showButtonLabels, onCheckedChange = vm::updateShowButtonLabels)
         }
     }
 }
 
-/** How long each song plays and where it starts. Shown on the home screen and the listening page. */
+/** How long each song plays, where it starts, and what the + button adds. */
 @Composable
-internal fun ListenSettings(vm: MainViewModel) {
+internal fun ListenControls(vm: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Listen for ${vm.listenSeconds} seconds, then skip", style = MaterialTheme.typography.titleMedium)
         Slider(
@@ -327,16 +365,12 @@ internal fun ListenSettings(vm: MainViewModel) {
                 ChoiceChip(selected = vm.startPercent == percent, label = label, onClick = { vm.updateStartPercent(percent) })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Show button labels", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Switch(checked = vm.showButtonLabels, onCheckedChange = vm::updateShowButtonLabels)
-        }
     }
 }
 
 /** A choice in a row of options. The picked one fills with the accent's fade. */
 @Composable
-private fun ChoiceChip(selected: Boolean, label: String, onClick: () -> Unit) {
+internal fun ChoiceChip(selected: Boolean, label: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val accent = LocalAccent.current
     val shape = RoundedCornerShape(8.dp)
@@ -363,7 +397,7 @@ private fun ChoiceChip(selected: Boolean, label: String, onClick: () -> Unit) {
 
 /** A row of color swatches. The whole app switches color as soon as one is tapped. */
 @Composable
-private fun ColorPicker(vm: MainViewModel) {
+internal fun ColorPicker(vm: MainViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Lucide.Colors, contentDescription = null, modifier = Modifier.size(20.dp))
         Text("Colors", style = MaterialTheme.typography.titleMedium)
@@ -394,35 +428,6 @@ private fun ColorPicker(vm: MainViewModel) {
                     color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsCard(vm: MainViewModel) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ListenSettings(vm)
-            ColorPicker(vm)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Version ${Updater.currentVersion}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { vm.checkForUpdate(force = true) }, enabled = !vm.checkingForUpdate) {
-                    Icon(Lucide.Update, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (vm.checkingForUpdate) "Checking…" else "Check for updates")
-                }
-            }
-            val context = LocalContext.current
-            TextButton(onClick = { shareDebugLog(context) }) {
-                Icon(Lucide.Debug, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Share debug log")
             }
         }
     }
@@ -478,30 +483,6 @@ private fun UpdateCard(info: UpdateInfo, vm: MainViewModel) {
             },
             dismissButton = { TextButton(onClick = { askForPermission = false }) { Text("Not now") } },
         )
-    }
-}
-
-@Composable
-private fun PlaylistRow(playlist: Playlist, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val owner = if (playlist.ownerName.isNotBlank()) " · ${playlist.ownerName}" else ""
-                Text(
-                    "${playlist.trackCount} songs$owner",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            val accent = LocalAccent.current
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(accent.gradient),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Lucide.Play, contentDescription = "Start", tint = accent.onGradient, modifier = Modifier.size(18.dp))
-            }
-        }
     }
 }
 
@@ -565,7 +546,7 @@ internal fun AppTitle(height: Dp = 64.dp, compact: Boolean = false) {
 }
 
 /** Opens the share sheet with the debug log attached as a .txt file. */
-private fun shareDebugLog(context: android.content.Context) {
+internal fun shareDebugLog(context: android.content.Context) {
     val file = DebugLog.exportFile(context)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND)
