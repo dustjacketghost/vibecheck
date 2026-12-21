@@ -303,7 +303,7 @@ private fun WallCover(item: HistoryItem, onClick: () -> Unit) {
             .clip(RoundedCornerShape(6.dp))
             .background(colors.surfaceVariant)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "${item.trackName}, ${item.artists}. ${describe(item)}" },
+            .semantics { contentDescription = "${item.trackName}, ${if (item.explicit == true) "explicit, " else ""}${item.artists}. ${describe(item)}" },
     ) {
         AsyncImage(
             model = item.imageUrl,
@@ -472,13 +472,7 @@ private fun TimelineSong(line: TimelineLine.Song, onClick: () -> Unit) {
         )
         Column(Modifier.weight(1f)) {
             Text(item.trackName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${item.artists} · ${describe(item)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            ArtistLine("${item.artists} · ${describe(item)}", item.explicit == true, MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -573,7 +567,7 @@ private fun HistoryRow(
         Cover(item, enabled = !busy, onPlay = onPlay)
         Column(Modifier.weight(1f)) {
             Text(item.trackName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.artists, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ArtistLine(item.artists, item.explicit == true, MaterialTheme.typography.bodySmall)
             Text(
                 describe(item) + " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.time)),
                 style = MaterialTheme.typography.bodySmall,

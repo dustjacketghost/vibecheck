@@ -477,6 +477,8 @@ class SkipRunner(
             keepersId = if (kept) keepers?.id else null,
             removed = removed,
             position = if (removed) entry.position - removedPositions.count { it < entry.position } else null,
+            explicit = entry.track.explicit
+                ?: Session.ui.value.track?.takeIf { it.uri == entry.track.uri }?.explicit,
         )
         withContext(Dispatchers.IO) { SongHistory.add(item) }
         lastDecision = Decision(index, entry, kept, removed, addedToKeepers, historyTime, tracker)
@@ -661,7 +663,9 @@ class SkipRunner(
         recoveredThisSong = false
         kept = false
         skipRequestedAt = 0L
-        val track = queue[newIndex].track
+        // Songs saved before version 0.2.13 don't say whether they're explicit, but what Spotify
+        // sends about the song playing now does.
+        val track = queue[newIndex].track.let { it.copy(explicit = it.explicit ?: state.track?.explicit) }
         Session.update {
             it.copy(
                 track = track, kept = false, liked = false, addedTo = emptyList(),

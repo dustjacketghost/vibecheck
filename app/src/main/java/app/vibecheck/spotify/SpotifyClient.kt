@@ -49,6 +49,8 @@ data class Track(
     val durationMs: Long,
     /** Album art (or podcast art), largest size first. Null if Spotify has none. */
     val imageUrl: String? = null,
+    /** True if Spotify marks the song explicit. Null when that isn't known, as in songs saved before version 0.2.13. */
+    val explicit: Boolean? = null,
 )
 
 /** One song in a playlist, with what VibeCheck can sort by. */
@@ -297,6 +299,17 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
     suspend fun isInLibrary(trackUri: String): Boolean =
         JSONArray(call("GET", "/me/library/contains", mapOf("uris" to trackUri)).orEmpty()).optBoolean(0)
 
+    /** Whether Spotify marks each song explicit, by song id. Songs Spotify doesn't return are left out. */
+    suspend fun tracksExplicit(trackIds: List<String>): Map<String, Boolean> {
+        val out = mutableMapOf<String, Boolean>()
+        several("/tracks", "tracks", trackIds) { o ->
+            val id = o.str("id")
+            val explicit = o.explicitFlag()
+            if (id != null && explicit != null) out[id] = explicit
+        }
+        return out
+    }
+
     // ---------- Genres, for Stats ----------
 
     /** The artist ids of each song, by song id. Songs Spotify doesn't return are left out. */
@@ -409,13 +422,15 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         } ?: o.optJSONObject("show")?.str("name").orEmpty()
         val images = o.optJSONObject("album")?.optJSONArray("images") ?: o.optJSONArray("images")
         val imageUrl = images?.optJSONObject(0)?.str("url")
+        val name = o.str("name") ?: "Unknown song"
+        val explicit = o.explicitFlag()
         // When Spotify swaps in another copy of a song (for example, a regional version), "linked_from"
         // names the copy that's actually in the playlist. Use that, so VibeCheck recognizes the song.
         val linked = o.optJSONObject("linked_from")
         linked?.str("uri")?.let { uri ->
-            return Track(linked.str("id") ?: id, uri, o.str("name") ?: "Unknown song", artists, o.optLong("duration_ms"), imageUrl)
+            return Track(linked.str("id") ?: id, uri, name, artists, o.optLong("duration_ms"), imageUrl, explicit)
         }
-        return Track(id, o.str("uri") ?: "spotify:track:$id", o.str("name") ?: "Unknown song", artists, o.optLong("duration_ms"), imageUrl)
+        return Track(id, o.str("uri") ?: "spotify:track:$id", name, artists, o.optLong("duration_ms"), imageUrl, explicit)
     }
 
     // ---------- Plumbing ----------
@@ -498,7 +513,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
         /** Only the parts of each playlist item that parseTrack and the sort options use. */
         private const val ITEM_FIELDS = "total,items(added_at,is_local," +
-            "item(id,uri,name,duration_ms,artists(name),album(name,release_date,images),images,show(name),linked_from(id,uri)))"
+            "item(id,uri,name,duration_ms,explicit,artists(name),album(name,release_date,images),images,show(name),linked_from(id,uri)))"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         @Volatile
@@ -514,3 +529,6 @@ class SpotifyClient private constructor(private val prefs: Prefs) {
 /** Like optString, but gives null instead of "" or "null" for missing values. */
 internal fun JSONObject.str(key: String): String? =
     if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+/** Spotify's "explicit" mark on a song, or null if it didn't send one. */
+private fun JSONObject.explicitFlag(): Boolean? = if (isNull("explicit")) null else optBoolean("explicit")

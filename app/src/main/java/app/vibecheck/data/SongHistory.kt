@@ -9,6 +9,9 @@ import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.async.executeSQL
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -39,6 +42,8 @@ data class HistoryItem(
     val restored: Boolean = false,
     /** The Spotify id of [keepersName], so Undo keep can find it. Missing on items saved before version 0.2.4. */
     val keepersId: String? = null,
+    /** True if Spotify marks the song explicit. Null until it's looked up, on songs from before version 0.2.13. */
+    val explicit: Boolean? = null,
 )
 
 @Dao
@@ -54,6 +59,9 @@ interface HistoryDao {
 
     @Upsert
     suspend fun saveAll(items: List<HistoryItem>)
+
+    @Query("UPDATE history SET explicit = :explicit WHERE trackUri = :trackUri AND explicit IS NULL")
+    suspend fun fillExplicit(trackUri: String, explicit: Boolean)
 
     @Query("DELETE FROM history WHERE time = :time")
     suspend fun delete(time: Long)
@@ -75,9 +83,16 @@ interface HistoryDao {
 /** How many songs History holds and roughly how much room they take. */
 data class HistoryStats(val songs: Int, val bytes: Long)
 
-@Database(entities = [HistoryItem::class], version = 1, exportSchema = false)
+@Database(entities = [HistoryItem::class], version = 2, exportSchema = false)
 abstract class HistoryDatabase : RoomDatabase() {
     abstract fun history(): HistoryDao
+}
+
+/** Version 0.2.13 added the explicit mark. Songs already in History start without one. */
+private val addExplicit = object : Migration(1, 2) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.executeSQL("ALTER TABLE history ADD COLUMN explicit INTEGER")
+    }
 }
 
 /**
@@ -141,6 +156,12 @@ object SongHistory {
         dao.get(time)?.let { dao.save(edit(it)) }
     }
 
+    /** Saves whether songs are explicit, by song link, on every item that doesn't say yet. */
+    suspend fun fillExplicit(byUri: Map<String, Boolean>) {
+        val dao = dao()
+        byUri.forEach { (uri, explicit) -> dao.fillExplicit(uri, explicit) }
+    }
+
     suspend fun clear() = dao().deleteAll()
 
     private suspend fun dao(): HistoryDao = (db ?: open()).history()
@@ -150,6 +171,7 @@ object SongHistory {
         val context = appContext ?: error("SongHistory.init wasn't called")
         val database = Room.databaseBuilder<HistoryDatabase>(context, context.getDatabasePath("history.db").absolutePath)
             .setDriver(AndroidSQLiteDriver())
+            .addMigrations(addExplicit)
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
         moveOldFile(context, database.history())

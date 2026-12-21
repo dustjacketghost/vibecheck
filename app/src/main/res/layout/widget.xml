@@ -122,17 +122,35 @@
                     android:shadowRadius="3"
                     android:textSize="16sp" />
 
-                <TextView
-                    android:id="@+id/widget_subtitle"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="@color/widget_text_dim"
-                    android:shadowColor="@color/widget_text_shadow"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:textSize="13sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <!-- Only shown for songs Spotify marks explicit. -->
+                    <ImageView
+                        android:id="@+id/widget_explicit"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="6dp"
+                        android:contentDescription="Explicit"
+                        android:src="@drawable/widget_explicit_badge"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/widget_subtitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/widget_text_dim"
+                        android:shadowColor="@color/widget_text_shadow"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
+                        android:textSize="13sp" />
+                </LinearLayout>
 
                 <ProgressBar
                     android:id="@+id/widget_progress"

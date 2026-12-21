@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The explicit badge: a rounded square with an E cut out of it. Drawn for VibeCheck. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4.8 0h14.4a4.8 4.8 0 0 1 4.8 4.8v14.4a4.8 4.8 0 0 1-4.8 4.8H4.8a4.8 4.8 0 0 1-4.8-4.8V4.8a4.8 4.8 0 0 1 4.8-4.8zM8 5.75h8.25v2.7h-5.15v2.2h4.65v2.7h-4.65v2.2h5.15v2.7H8z"
+        android:fillType="evenOdd"
+        android:fillColor="#FFFFFFFF" />
+</vector>

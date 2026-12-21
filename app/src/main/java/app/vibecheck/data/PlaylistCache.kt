@@ -83,6 +83,7 @@ class PlaylistCache(context: Context) {
         .put("artists", e.track.artists)
         .put("durationMs", e.track.durationMs)
         .put("image", e.track.imageUrl ?: "")
+        .put("explicit", e.track.explicit) // left out when it isn't known
         .put("position", e.position)
         .put("addedAt", e.addedAt)
         .put("album", e.album)
@@ -96,6 +97,7 @@ class PlaylistCache(context: Context) {
             artists = o.optString("artists"),
             durationMs = o.optLong("durationMs"),
             imageUrl = o.optString("image").ifEmpty { null },
+            explicit = if (o.has("explicit")) o.optBoolean("explicit") else null,
         ),
         position = o.getInt("position"),
         addedAt = o.optString("addedAt"),
