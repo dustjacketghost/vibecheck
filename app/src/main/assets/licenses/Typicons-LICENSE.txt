@@ -1,0 +1,11 @@
+Typicons by Stephen Hutchings
+https://github.com/stephenhutchings/typicons.font
+
+The icon artwork is licensed under the Creative Commons Attribution-ShareAlike
+4.0 International License (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+VibeCheck uses this icon from the set: home.
+Changes: it was converted from SVG to an Android vector drawing and is drawn in
+one color. No other changes were made. The converted drawing
+(res/drawable/lc_home.xml) is shared under the same CC BY-SA 4.0 license.
