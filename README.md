@@ -72,7 +72,7 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 
 ## How it works
 
-- Logging in uses Spotify's Authorization Code flow with PKCE, so the app holds no client secret. Login tokens are stored only on your phone.
+- Logging in uses Spotify's Authorization Code flow with PKCE, so the app holds no client secret. Login tokens are stored only on your phone, locked with a key that Android keeps apart from the app's files.
 - VibeCheck controls the Spotify app on your phone through the Spotify Web API. It starts the playlist, jumps into each song if you chose that, and skips when time runs out.
 - It checks what's playing every few seconds, not every second, to stay well within Spotify's request limits. It checks once more right before skipping, so it never skips a song you've already moved past. For the first few seconds after a skip it checks twice a second, so the countdown starts as soon as the new song does.
 - With clean-up on, playlist changes happen in the background, one at a time, while the next song starts.

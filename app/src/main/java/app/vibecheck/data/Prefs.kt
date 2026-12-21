@@ -12,12 +12,35 @@ class Prefs(context: Context) {
         set(value) = sp.edit { putString(KEY_CLIENT_ID, value) }
 
     var accessToken: String?
-        get() = sp.getString(KEY_ACCESS, null)
-        set(value) = sp.edit { putString(KEY_ACCESS, value) }
+        get() = secret(KEY_ACCESS)
+        set(value) = saveSecret(KEY_ACCESS, value)
 
     var refreshToken: String?
-        get() = sp.getString(KEY_REFRESH, null)
-        set(value) = sp.edit { putString(KEY_REFRESH, value) }
+        get() = secret(KEY_REFRESH)
+        set(value) = saveSecret(KEY_REFRESH, value)
+
+    /**
+     * Reads a login token. Tokens are saved locked (see [SecretBox]) and unlocked once each time
+     * the app starts. One saved by a version before 0.2.23 is locked the first time it's read.
+     * If a token can't be unlocked, it counts as missing, and VibeCheck asks to connect Spotify again.
+     */
+    private fun secret(key: String): String? = synchronized(secrets) {
+        if (secrets.containsKey(key)) return@synchronized secrets[key]
+        val saved = sp.getString(key, null)
+        val value = when {
+            saved == null -> null
+            SecretBox.isSealed(saved) -> SecretBox.open(saved)
+            else -> saved.also { plain -> SecretBox.seal(plain)?.let { sealed -> sp.edit { putString(key, sealed) } } }
+        }
+        secrets[key] = value
+        value
+    }
+
+    private fun saveSecret(key: String, value: String?) = synchronized(secrets) {
+        secrets[key] = value
+        // If this phone can't lock it, it's saved as it always was, so logging in still works.
+        sp.edit { if (value == null) remove(key) else putString(key, SecretBox.seal(value) ?: value) }
+    }
 
     var expiresAtMs: Long
         get() = sp.getLong(KEY_EXPIRES, 0L)
@@ -157,13 +180,34 @@ class Prefs(context: Context) {
 
     val isLoggedIn: Boolean get() = refreshToken != null
 
-    fun clearTokens() = sp.edit {
-        remove(KEY_ACCESS)
-        remove(KEY_REFRESH)
-        remove(KEY_EXPIRES)
+    fun clearTokens() = synchronized(secrets) {
+        secrets[KEY_ACCESS] = null
+        secrets[KEY_REFRESH] = null
+        sp.edit {
+            remove(KEY_ACCESS)
+            remove(KEY_REFRESH)
+            remove(KEY_EXPIRES)
+        }
     }
 
+    /**
+     * A random code only VibeCheck knows, made the first time it's needed. The widget's Listen
+     * button carries it, so VibeCheck can tell that button from another app asking for the same thing.
+     */
+    val widgetKey: String
+        get() = synchronized(secrets) {
+            sp.getString(KEY_WIDGET, null) ?: run {
+                val bytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+                val key = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+                sp.edit(commit = true) { putString(KEY_WIDGET, key) }
+                key
+            }
+        }
+
     private companion object {
+        /** Unlocked login tokens, shared by every [Prefs] in the app so each is unlocked only once. */
+        val secrets = HashMap<String, String?>()
+        const val KEY_WIDGET = "widget_key"
         const val KEY_CLIENT_ID = "client_id"
         const val KEY_ACCESS = "access_token"
         const val KEY_REFRESH = "refresh_token"
