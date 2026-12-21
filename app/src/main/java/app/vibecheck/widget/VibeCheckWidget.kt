@@ -54,6 +54,7 @@ class VibeCheckWidget : AppWidgetProvider() {
             val fullKey = listOf(
                 ui.running, track?.id, track != null && art != null, ui.kept, ui.paused,
                 ui.status, ui.playlist?.name, ui.secondsLeft == null, ui.listenSeconds, ui.undoLabel,
+                track?.explicit,
             )
             val views = RemoteViews(context.packageName, R.layout.widget)
             setProgress(views, ui)
@@ -94,6 +95,7 @@ class VibeCheckWidget : AppWidgetProvider() {
                     else -> track.artists
                 },
             )
+            views.setViewVisibility(R.id.widget_explicit, if (track?.explicit == true) View.VISIBLE else View.GONE)
             if (track != null && art != null) {
                 views.setImageViewBitmap(R.id.widget_art, Bitmap.createScaledBitmap(art, ART_SIZE_PX, ART_SIZE_PX, true))
             } else {

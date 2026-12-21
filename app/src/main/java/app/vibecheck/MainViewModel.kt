@@ -266,7 +266,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadHistory() {
-        viewModelScope.launch { history = withContext(Dispatchers.IO) { SongHistory.all() } }
+        viewModelScope.launch {
+            history = withContext(Dispatchers.IO) { SongHistory.all() }
+            lookUpExplicit()
+        }
+    }
+
+    /** Songs already asked about since the app started, so ones Spotify doesn't know aren't asked for again. */
+    private val explicitAsked = mutableSetOf<String>()
+
+    /**
+     * Songs saved to History before version 0.2.13 don't say whether they're explicit. Asks
+     * Spotify about the newest few hundred of them each time History opens, until all are filled in.
+     */
+    private suspend fun lookUpExplicit() {
+        val uris = history.asSequence()
+            .filter { it.explicit == null && it.trackUri.startsWith(TRACK_URI) }
+            .map { it.trackUri }
+            .distinct()
+            .filter { it !in explicitAsked }
+            .take(500)
+            .toList()
+        if (uris.isEmpty()) return
+        explicitAsked += uris
+        try {
+            val found = client.tracksExplicit(uris.map { it.removePrefix(TRACK_URI) }).mapKeys { TRACK_URI + it.key }
+            withContext(Dispatchers.IO) { SongHistory.fillExplicit(found) }
+            DebugLog.i("Looked up ${uris.size} History songs: ${found.count { it.value }} explicit, ${uris.size - found.size} unknown")
+            history = withContext(Dispatchers.IO) { SongHistory.all() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Only the badges are missing, so there's nothing to tell the person. Try again next time.
+            explicitAsked -= uris.toSet()
+            DebugLog.e("Couldn't look up which History songs are explicit", e)
+        }
     }
 
     // ---------- Stats ----------
@@ -648,6 +682,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Session.send(Command.ChangeStart(percent))
     }
 }
+
+/** What a Spotify song link starts with, before its id. */
+private const val TRACK_URI = "spotify:track:"
 
 /** A note at the bottom of History. [undo], when set, takes the change back. */
 data class HistoryNotice(val text: String, val undo: (() -> Unit)? = null)

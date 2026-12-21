@@ -341,12 +341,11 @@ private fun SwipeCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
                 )
-                Text(
+                ArtistLine(
                     track?.artists ?: ui.status,
+                    explicit = track?.explicit == true,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    badgeSize = 17.dp,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }

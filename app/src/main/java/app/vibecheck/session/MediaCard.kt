@@ -9,6 +9,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.graphics.drawable.toBitmap
+import androidx.media.utils.MediaConstants
 import app.vibecheck.R
 import app.vibecheck.data.DebugLog
 import coil.imageLoader
@@ -88,7 +89,8 @@ internal class MediaCard(
         // The progress bar shows the countdown, so its length is the listening time.
         // While a kept song plays through there's no countdown, and no bar.
         val countdownMs = if (ui.secondsLeft != null) ui.listenSeconds * 1000L else null
-        val key = listOf(title, subtitle, countdownMs, art, ui.playlist?.name)
+        val explicit = track?.explicit == true
+        val key = listOf(title, subtitle, countdownMs, art, ui.playlist?.name, explicit)
         if (key == lastMetadata) return
         lastMetadata = key
         val metadata = MediaMetadataCompat.Builder()
@@ -99,6 +101,10 @@ internal class MediaCard(
             .apply {
                 ui.playlist?.name?.let { putString(MediaMetadataCompat.METADATA_KEY_ALBUM, it) }
                 countdownMs?.let { putLong(MediaMetadataCompat.METADATA_KEY_DURATION, it) }
+                // Android draws its own small E beside the artist for this.
+                if (explicit) {
+                    putLong(MediaConstants.METADATA_KEY_IS_EXPLICIT, MediaConstants.METADATA_VALUE_ATTRIBUTE_PRESENT)
+                }
                 art?.let { putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it) }
             }
             .build()
