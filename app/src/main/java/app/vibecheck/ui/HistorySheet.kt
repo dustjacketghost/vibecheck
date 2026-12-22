@@ -76,7 +76,7 @@ import app.vibecheck.MainViewModel
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.SongHistory
 import app.vibecheck.session.SessionUi
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date

@@ -10,6 +10,7 @@ import app.vibecheck.data.DebugLog
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.ListenStats
+import app.vibecheck.session.Covers
 import app.vibecheck.session.Session
 import app.vibecheck.ui.VibeCheckApp
 import app.vibecheck.ui.VibeTheme
@@ -28,6 +29,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleLoginRedirect(intent)
             handleListen(intent)
+            // Off the main thread, because deleting files can take a moment.
+            Thread { Covers.deleteOldSavedCovers(applicationContext) }.start()
         }
         // A widget placed before version 0.2.23 gets its Listen button's code this way.
         VibeCheckWidget.refreshIdle(this)

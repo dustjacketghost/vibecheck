@@ -45,7 +45,7 @@ import app.vibecheck.session.Command
 import app.vibecheck.session.Haptic
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionUi
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 
 /**
  * The song playing now, along the bottom of every other page: its cover, name and countdown, with

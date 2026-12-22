@@ -119,7 +119,7 @@ object Updater {
         return http.newCall(request).execute().use { r ->
             if (r.code == 404) return null
             if (!r.isSuccessful) throw IllegalStateException("GitHub said ${r.code} when checking for updates.")
-            r.body?.string().orEmpty()
+            r.body.string()
         }
     }
 
@@ -166,7 +166,7 @@ object Updater {
             val digest = MessageDigest.getInstance("SHA-256")
             http.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { r ->
                 if (!r.isSuccessful) throw IllegalStateException("The download failed (${r.code}).")
-                val body = r.body ?: throw IllegalStateException("The download was empty.")
+                val body = r.body
                 val total = body.contentLength()
                 var done = 0L
                 body.byteStream().use { input ->

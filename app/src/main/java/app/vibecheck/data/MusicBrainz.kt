@@ -100,7 +100,7 @@ object MusicBrainz {
             if (wait > 0) delay(wait.coerceAtMost(GAP_MS))
             val (code, text) = try {
                 withContext(Dispatchers.IO) {
-                    http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+                    http.newCall(request).execute().use { it.code to it.body.string() }
                 }
             } catch (e: IOException) {
                 DebugLog.e("MusicBrainz ${url.encodedPath} failed", e)
