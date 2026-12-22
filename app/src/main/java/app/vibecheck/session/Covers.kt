@@ -18,7 +18,7 @@ internal object Covers {
         urls.distinct().forEach { context.imageLoader.enqueue(request(context, it)) }
 
     /**
-     * Deletes the covers saved by the image library VibeCheck used up to 0.2.26. The current one
+     * Deletes the covers saved by the image library VibeCheck used before 0.2.28. The current one
      * keeps its own in a different folder, so the old ones would only take up space.
      * Call it off the main thread.
      */
