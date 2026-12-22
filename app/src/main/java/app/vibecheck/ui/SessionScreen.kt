@@ -84,7 +84,7 @@ import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
 import app.vibecheck.spotify.Track
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs

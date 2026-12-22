@@ -8,13 +8,14 @@ import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
-import androidx.core.graphics.drawable.toBitmap
 import androidx.media.utils.MediaConstants
 import app.vibecheck.R
 import app.vibecheck.data.DebugLog
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -158,7 +159,7 @@ internal class MediaCard(
                     .build()
                 val result = context.imageLoader.execute(request) as? SuccessResult ?: return@launch
                 if (artTrackId != track.id) return@launch
-                art = result.drawable.toBitmap()
+                art = result.image.toBitmap()
                 onArtLoaded()
             } catch (e: CancellationException) {
                 throw e

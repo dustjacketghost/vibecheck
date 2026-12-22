@@ -72,7 +72,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
         val request = Request.Builder().url(TOKEN_URL).post(form).build()
         val (code, text) = try {
             withContext(Dispatchers.IO) {
-                http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+                http.newCall(request).execute().use { it.code to it.body.string() }
             }
         } catch (e: java.io.IOException) {
             DebugLog.e("Couldn't reach Spotify's login service", e)
@@ -422,7 +422,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
             val (code, text, retryAfter) = try {
                 withContext(Dispatchers.IO) {
                     http.newCall(request).execute().use { r ->
-                        Triple(r.code, r.body?.string(), r.header("Retry-After")?.toLongOrNull())
+                        Triple(r.code, r.body.string(), r.header("Retry-After")?.toLongOrNull())
                     }
                 }
             } catch (e: java.io.IOException) {
