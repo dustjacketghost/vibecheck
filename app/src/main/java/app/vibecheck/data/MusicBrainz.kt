@@ -26,7 +26,15 @@ object MusicBrainz {
 
     /** MusicBrainz turns apps away that ask more than once a second. */
     private const val GAP_MS = 1_100L
-    private const val TRIES = 3
+    private const val TRIES_OFFLINE = 3
+
+    /**
+     * MusicBrainz often turns away a share of everyone's requests (error 503) when it's busy, and
+     * answers the same request a moment later. So it's asked several times, waiting longer each time.
+     */
+    internal const val TRIES_BUSY = 8
+    private const val BUSY_WAIT_MS = 1_500L
+    private const val MAX_WAIT_MS = 15_000L
 
     /** How many of an artist's genres to keep, most agreed-on first. */
     private const val MAX_GENRES = 5
@@ -92,19 +100,16 @@ object MusicBrainz {
     private suspend fun get(url: HttpUrl): JSONObject? = turn.withLock { ask(url) }
 
     private suspend fun ask(url: HttpUrl): JSONObject? {
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
         var attempt = 0
         while (true) {
             attempt++
             val wait = lastCallAt + GAP_MS - System.currentTimeMillis()
             if (wait > 0) delay(wait.coerceAtMost(GAP_MS))
-            val (code, text) = try {
-                withContext(Dispatchers.IO) {
-                    http.newCall(request).execute().use { it.code to it.body.string() }
-                }
+            val answer = try {
+                send(url)
             } catch (e: IOException) {
                 DebugLog.e("MusicBrainz ${url.encodedPath} failed", e)
-                if (attempt < TRIES) {
+                if (attempt < TRIES_OFFLINE) {
                     delay(2_000L * attempt)
                     continue
                 }
@@ -112,19 +117,41 @@ object MusicBrainz {
             } finally {
                 lastCallAt = System.currentTimeMillis()
             }
+            val code = answer.code
             when {
-                code in 200..299 -> return runCatching { JSONObject(text) }.getOrElse {
-                    DebugLog.e("MusicBrainz ${url.encodedPath} sent something that isn't JSON: ${text.take(200)}")
-                    throw MusicBrainzException("MusicBrainz sent an answer VibeCheck couldn't read.")
+                code in 200..299 -> {
+                    if (attempt > 1) DebugLog.i("MusicBrainz ${url.encodedPath} answered on try $attempt")
+                    return runCatching { JSONObject(answer.text) }.getOrElse {
+                        DebugLog.e("MusicBrainz ${url.encodedPath} sent something that isn't JSON: ${answer.text.take(200)}")
+                        throw MusicBrainzException("MusicBrainz sent an answer VibeCheck couldn't read.")
+                    }
                 }
                 code == 404 -> return null
-                // Too many requests, or it's busy.
-                (code == 429 || code >= 500) && attempt < TRIES -> delay(3_000L * attempt)
+                code == 429 || code >= 500 -> {
+                    if (attempt >= TRIES_BUSY) {
+                        // The zone says whether it's MusicBrainz as a whole that's busy ("global") or just this phone or app.
+                        DebugLog.e("MusicBrainz ${url.encodedPath} -> $code after $attempt tries, limit: ${answer.limitZone ?: "not given"}: ${answer.text.take(200)}")
+                        throw MusicBrainzException("MusicBrainz is very busy. Anything found so far is saved. Open Stats again later to carry on.")
+                    }
+                    delay(maxOf(BUSY_WAIT_MS * attempt, (answer.retryAfterSeconds ?: 0L) * 1_000L).coerceAtMost(MAX_WAIT_MS))
+                }
                 else -> {
-                    DebugLog.e("MusicBrainz ${url.encodedPath} -> $code: ${text.take(200)}")
-                    throw MusicBrainzException("MusicBrainz is busy or turned the request down ($code). Open Stats again later.")
+                    DebugLog.e("MusicBrainz ${url.encodedPath} -> $code: ${answer.text.take(200)}")
+                    throw MusicBrainzException("MusicBrainz turned the request down ($code). Open Stats again later.")
                 }
             }
+        }
+    }
+
+    internal class Answer(val code: Int, val text: String, val retryAfterSeconds: Long? = null, val limitZone: String? = null)
+
+    /** Sends one request. The automatic tests put a pretend MusicBrainz here. */
+    internal var send: suspend (HttpUrl) -> Answer = ::sendForReal
+
+    private suspend fun sendForReal(url: HttpUrl): Answer = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        http.newCall(request).execute().use {
+            Answer(it.code, it.body.string(), it.header("Retry-After")?.toLongOrNull(), it.header("X-RateLimit-Zone"))
         }
     }
 }

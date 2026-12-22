@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.ListenStats
+import app.vibecheck.data.MusicBrainzException
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.StatsPeriod
 import app.vibecheck.data.StatsReport
@@ -104,14 +105,18 @@ class StatsPage internal constructor(
     private suspend fun lookUpGenres() {
         findingGenres = true
         try {
-            // Up to 1,000 songs a go. Any left over are picked up the next time Stats opens. Songs
+            // Up to 500 songs a go. Any left over are picked up the next time Stats opens. Songs
             // from before version 0.2.20 go more slowly: see ListenStats.fetchGenres.
             for (round in 1..50) {
-                if (withContext(Dispatchers.IO) { ListenStats.fetchGenres(client) } == 0) break
+                val songs = try {
+                    withContext(Dispatchers.IO) { ListenStats.fetchGenres(client) }
+                } catch (e: MusicBrainzException) {
+                    showNewGenres() // Some may have been found before it stopped.
+                    throw e
+                }
+                if (songs == 0) break
                 genreNote = null
-                val period = statsPeriod
-                val report = buildStats(period)
-                if (period == statsPeriod) statsReport = report
+                showNewGenres()
             }
             genreNote = null
         } catch (e: CancellationException) {
@@ -122,6 +127,12 @@ class StatsPage internal constructor(
         } finally {
             findingGenres = false
         }
+    }
+
+    private suspend fun showNewGenres() {
+        val period = statsPeriod
+        val report = buildStats(period)
+        if (period == statsPeriod) statsReport = report
     }
 
     fun clearStats() {

@@ -233,7 +233,7 @@ object ListenStats : StatsLog {
      * Returns how many songs were looked up, or throws if Spotify or MusicBrainz couldn't answer.
      * Each artist is saved as soon as it's found, so stopping part-way loses nothing.
      */
-    suspend fun fetchGenres(client: SpotifyClient, limit: Int = 20): Int {
+    suspend fun fetchGenres(client: SpotifyClient, limit: Int = 10): Int {
         val dao = dao()
         forgetSpotifyBlanks(dao)
         // Artists with no genres are asked about again after a while, in case someone has added some.
@@ -265,23 +265,32 @@ object ListenStats : StatsLog {
             .associate { it.trackUri.removePrefix(ARTIST_URI) to it.list() }
             .toMutableMap()
         val missing = artistIds.filter { it !in genresByArtist }
-        val matches = if (missing.isEmpty()) emptyMap() else MusicBrainz.artistIds(missing)
-        for (id in missing) {
-            val genres = matches[id]?.let { MusicBrainz.genres(it) }.orEmpty()
-            genresByArtist[id] = genres
-            dao.saveGenres(listOf(TrackGenres(ARTIST_URI + id, genres.joinToString("|"), System.currentTimeMillis())))
+        var matches = emptyMap<String, String>()
+        var failure: MusicBrainzException? = null
+        try {
+            if (missing.isNotEmpty()) matches = MusicBrainz.artistIds(missing)
+            for (id in missing) {
+                val genres = matches[id]?.let { MusicBrainz.genres(it) }.orEmpty()
+                genresByArtist[id] = genres
+                dao.saveGenres(listOf(TrackGenres(ARTIST_URI + id, genres.joinToString("|"), System.currentTimeMillis())))
+            }
+        } catch (e: MusicBrainzException) {
+            // Save the songs that are finished before passing this on. The others wait for next time.
+            failure = e
         }
         val now = System.currentTimeMillis()
-        val rows = uris.map { uri ->
+        val done = uris.filter { uri -> artistsBySong[uri].orEmpty().all { it in genresByArtist } }
+        val rows = done.map { uri ->
             val artists = artistsBySong[uri].orEmpty()
             TrackGenres(uri, artists.flatMap { genresByArtist[it].orEmpty() }.distinct().joinToString("|"), now)
         }
         dao.saveGenres(rows)
         DebugLog.i(
-            "Looked up genres for ${uris.size} songs: ${rows.count { it.genres.isNotEmpty() }} have some. " +
+            "Looked up genres for ${done.size} of ${uris.size} songs: ${rows.count { it.genres.isNotEmpty() }} have some. " +
                 "New artists: ${missing.size}, on MusicBrainz: ${matches.size}, " +
                 "with genres: ${missing.count { !genresByArtist[it].isNullOrEmpty() }}"
         )
+        failure?.let { throw it }
         return uris.size
     }
 
