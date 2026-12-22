@@ -214,9 +214,9 @@ class Prefs(context: Context) {
      * The settings a backup holds: only the ones named in [BACKED_UP_NUMBERS] and the lists after
      * it. The sign-in, the app's Spotify ID and everything else that belongs to this phone stay out.
      */
+    @Suppress("UNCHECKED_CAST")
     fun settingsForBackup(): BackupSettings {
         val all = sp.all
-        @Suppress("UNCHECKED_CAST")
         return BackupSettings(
             numbers = BACKED_UP_NUMBERS.mapNotNull { k -> (all[k] as? Int)?.let { k to it } }.toMap(),
             texts = BACKED_UP_TEXTS.mapNotNull { k -> (all[k] as? String)?.let { k to it } }.toMap(),
