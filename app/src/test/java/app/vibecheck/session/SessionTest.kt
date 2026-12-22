@@ -514,6 +514,73 @@ class SessionTest {
         stop(runner, result)
     }
 
+    // ---------- Phone calls ----------
+
+    @Test fun aPhoneCallPausesTheCountdownStraightAwayAndItCarriesOnAfterwards() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        delay(1_500)
+        spotify.isPlaying = false
+        eventually("the countdown to pause", timeoutMs = 3_000) { Session.ui.value.paused }
+        val left = Session.ui.value.secondsLeft
+        delay(2_000)
+        assertEquals(left, Session.ui.value.secondsLeft)
+        spotify.isPlaying = true
+        eventually("the countdown to carry on", timeoutMs = 3_000) { !Session.ui.value.paused }
+        cleanUpDone()
+        assertEquals(listOf(song("a"), song("b")), songs("src"), "nothing was skipped")
+        stop(runner, result)
+    }
+
+    @Test fun pauseWorksWhenACallHasAlreadyPausedSpotify() = runBlocking {
+        host.hearsSpotify = false // so only the button can notice
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a")
+        spotify.isPlaying = false
+        assertFalse(Session.ui.value.paused)
+        runner.send(Command.TogglePause)
+        eventually("the countdown to pause", timeoutMs = 2_000) { Session.ui.value.paused }
+        assertEquals("", Session.ui.value.status, "no error is shown")
+        // And Play works afterwards.
+        runner.send(Command.TogglePause)
+        eventually("the song to carry on", timeoutMs = 2_000) { !Session.ui.value.paused && spotify.isPlaying }
+        assertEquals("", Session.ui.value.status)
+        stop(runner, result)
+    }
+
+    @Test fun pausingAndPlayingWithoutACallStillWork() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a")
+        runner.send(Command.TogglePause)
+        eventually("the pause", timeoutMs = 2_000) { Session.ui.value.paused && !spotify.isPlaying }
+        delay(2_500)
+        assertTrue(Session.ui.value.paused)
+        runner.send(Command.TogglePause)
+        eventually("the song to carry on", timeoutMs = 2_000) { !Session.ui.value.paused && spotify.isPlaying }
+        delay(2_500)
+        assertFalse(Session.ui.value.paused)
+        assertEquals(1, spotify.calls.count { it == "pause" })
+        assertEquals(1, spotify.calls.count { it == "resume" })
+        stop(runner, result)
+    }
+
+    @Test fun aSilentPhoneOnlyGetsAFewExtraChecks() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a")
+        delay(1_500)
+        val before = spotify.playbackChecks
+        host.hearsSpotify = false // Spotify still says it's playing
+        delay(7_000)
+        val checks = spotify.playbackChecks - before
+        assertTrue(checks in 3..4, "Spotify was checked $checks times")
+        assertFalse(Session.ui.value.paused)
+        stop(runner, result)
+    }
+
     // ---------- Timing ----------
 
     @Test fun aSongIsSkippedWhenItsTimeRunsOut() = runBlocking {
