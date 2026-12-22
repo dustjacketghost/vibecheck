@@ -2,6 +2,7 @@ package app.vibecheck.session
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.SystemClock
 import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.HistoryLog
@@ -18,6 +19,7 @@ class PhoneSessionHost(context: Context) : SessionHost {
     private val context = context.applicationContext
     private val prefs = Prefs(this.context)
     private val haptics = Haptics(this.context)
+    private val audio = this.context.getSystemService(AudioManager::class.java)
 
     override val spotify: Spotify = SpotifyClient.get(this.context)
     override val songs = PlaylistCache(this.context)
@@ -26,6 +28,14 @@ class PhoneSessionHost(context: Context) : SessionHost {
     override val heard = HeardSongs(this.context)
 
     override fun now() = SystemClock.elapsedRealtime()
+
+    override fun musicPlaying() = audio.isMusicActive && !inCall()
+
+    // Needs no permission. It only says that there's a call, not whose.
+    override fun inCall() = when (audio.mode) {
+        AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> true
+        else -> false
+    }
 
     override fun nudge() {
         if (prefs.nudgeBeforeSkip) haptics.play(Haptic.NUDGE)
