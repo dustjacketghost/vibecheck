@@ -27,7 +27,8 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.33"
+        versionName = "0.2.35"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -104,4 +105,8 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // Android's own JSON reader is only a shell on a computer, so the tests bring a working one.
     testImplementation("org.json:json:20261213")
+
+    // The tests that need a real Android, which run on the build check's pretend phone (app/src/androidTest).
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

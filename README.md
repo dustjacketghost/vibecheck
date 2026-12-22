@@ -16,6 +16,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Keep** stops the countdown so the song plays through.
 - **Skip now** moves on right away.
 - It keeps working with the screen off. On Android 13 and later, VibeCheck gets its own card in the media controls at the top of the notification shade and on the lock screen: album art, the countdown as the progress bar, a big **Pause** button, **Keep** on the left, **Skip** on the right, and **Stop** and **Undo** next to them. Spotify's own card stays too; swipe sideways between them. On older Android versions it's a notification with Keep, Pause and Skip buttons.
+- **Android Auto:** VibeCheck shows up among the car's media apps with one **Listen** button, which starts the playlist you picked in Settings. While a song plays, the car shows the album art, the countdown and **Pause**, **Keep**, **Skip**, **Stop** and **Undo**. The car draws the screen, so the layout differs between cars. See [Using it in the car](#using-it-in-the-car).
 - **Home-screen widget:** long-press your home screen, tap **Widgets** and add VibeCheck. During a session it shows the song, its album art, the countdown and Skip, Undo, Pause and Keep buttons, in the same order as the listening page. It has no background, so it sits right on your wallpaper. The rest of the time its **Listen** button opens VibeCheck and starts your default playlist.
 - Pausing Spotify pauses the countdown too. A phone call pauses both, and they stay paused until you press Play, so no song is skipped while you're talking.
 
@@ -49,6 +50,17 @@ Every push to `main` that's signed with the app's key (see below) becomes a rele
 ### Updates
 
 VibeCheck checks GitHub for a new release when you open it, at most once an hour, and you can tap **Check for updates** in Settings, on the App tab, to check right away. When there's one, a bar on the home screen and the same row in Settings show an **Update** button, and tapping beside the button lists what's new since your version. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
+
+### Using it in the car
+
+Android Auto hides apps that don't come from the Play Store until you allow them, once:
+
+1. On your phone, open **Settings** and search for **Android Auto**. Open its settings page.
+2. Scroll to the bottom, tap **Version**, then tap **Version and permission info** 10 times. Tap **OK** when it asks about development settings.
+3. Open the menu with three dots at the top right, tap **Developer settings** and turn on **Unknown sources**.
+4. Connect to the car again. If VibeCheck isn't among the car's apps, look for it under **Customize launcher** in Android Auto's settings.
+
+Spotify plays the sound, so open Spotify on your phone before you set off if the car says it can't be found. Voice commands don't start VibeCheck.
 
 ### The signing key
 
@@ -105,6 +117,9 @@ app/src/main/java/app/vibecheck/
 ├── session/PlaylistLoader.kt  Loading a playlist's songs, from the phone where possible
 ├── session/SessionHost.kt     What a session needs from the phone (tests swap in a pretend one)
 ├── session/SessionService.kt  Background service and notification buttons
+├── session/ListenPlan.kt      What Listen starts, or why it can't yet
+├── session/CarService.kt      What Android Auto shows before a song plays
+├── session/MediaCard.kt       The media controls on the phone and in the car
 ├── update/Updater.kt          Finding and installing new versions
 ├── widget/VibeCheckWidget.kt  The home-screen widget
 ├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
@@ -114,9 +129,13 @@ app/src/test/java/app/vibecheck/
 ├── session/Pretend.kt         A pretend Spotify and phone for tests
 ├── session/SessionTest.kt     Whole sessions: keep, skip, Undo, duplicates, timing
 ├── session/PlaylistLoaderTest.kt
+├── session/ListenPlanTest.kt  What Listen starts, with and without clean-up
 ├── data/PlaylistCacheTest.kt
 ├── data/HeardSongsTest.kt
 └── data/BackupFileTest.kt     A backup gives back what went in, and turns away a damaged file
+
+app/src/androidTest/java/app/vibecheck/
+└── session/CarServiceTest.kt  Connects the way a car does, on the build check's pretend phone
 ```
 
 ### Automatic tests

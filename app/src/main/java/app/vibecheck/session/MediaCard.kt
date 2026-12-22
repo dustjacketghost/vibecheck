@@ -1,6 +1,6 @@
 package app.vibecheck.session
 
-import android.app.PendingIntent
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -17,8 +17,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 /**
@@ -29,28 +29,35 @@ import kotlinx.coroutines.launch
  * Android 13 and later lay the buttons out from this session: the big Pause/Play button,
  * then Keep left of the progress bar, Skip right of it, and Stop and Undo after that.
  * Older Android versions use the notification's own buttons instead (see SessionService).
+ *
+ * Android Auto draws its playing screen from the same media session, and it needs that session
+ * before any song plays. So there's one card for as long as VibeCheck is in memory, switched on
+ * only while listening.
  */
-internal class MediaCard(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    openApp: PendingIntent,
-) {
+internal class MediaCard private constructor(private val context: Context) {
+    private val scope = MainScope()
+
+    // VibeCheck doesn't take voice searches: Listen only plays the playlist picked in Settings.
+    @SuppressLint("MissingOnPlayFromSearch")
     val session = MediaSessionCompat(context, "VibeCheck").apply {
-        setSessionActivity(openApp)
+        setSessionActivity(SessionService.openAppIntent(context))
         setCallback(object : MediaSessionCompat.Callback() {
             override fun onPlay() = setPaused(false)
             override fun onPause() = setPaused(true)
-            override fun onStop() = SessionService.stop(context)
+            override fun onStop() = stop()
+            override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+                if (mediaId == LISTEN) listen()
+            }
             override fun onCustomAction(action: String?, extras: Bundle?) {
                 when (action) {
                     ACTION_KEEP -> if (!Session.ui.value.kept) Session.send(Command.Keep)
                     ACTION_SKIP -> Session.send(Command.SkipNow)
                     ACTION_UNDO -> Session.send(Command.Undo)
-                    ACTION_STOP -> SessionService.stop(context)
+                    ACTION_STOP -> stop()
                 }
             }
         })
-        isActive = true
+        setPlaybackState(idleState(problem = null))
     }
 
     /** Album art for the song playing now, once it has loaded. */
@@ -60,18 +67,69 @@ internal class MediaCard(
     private var artJob: Job? = null
     private var lastMetadata: List<Any?>? = null
 
-    /** Called with every change to the session, so the card stays in step with the app. */
+    /** Called with every change while listening, so the card stays in step with the app. */
     fun update(ui: SessionUi, onArtLoaded: () -> Unit) {
         loadArt(ui, onArtLoaded)
         updateMetadata(ui)
         session.setPlaybackState(playbackState(ui))
     }
 
-    fun release() {
+    /**
+     * Puts the card away once a session is over. A car goes back to its Listen button, or shows
+     * [problem] if the session ended for a reason other than Stop.
+     */
+    fun ended(problem: String?) {
         artJob?.cancel()
+        art = null
+        artTrackId = null
+        lastMetadata = null
         session.isActive = false
-        session.release()
+        session.setMetadata(MediaMetadataCompat.Builder().build())
+        session.setPlaybackState(idleState(problem))
     }
+
+    /** Clears a reason left over from an earlier drive. */
+    fun forgetProblem() {
+        if (!Session.ui.value.running) session.setPlaybackState(idleState(problem = null))
+    }
+
+    /**
+     * The car's Listen button. This is the only thing in the car that starts a session: Play on its
+     * own doesn't, because cars can press that by themselves when the phone connects, and with
+     * clean-up on a session changes the playlist.
+     */
+    private fun listen() {
+        val ui = Session.ui.value
+        if (ui.running) return setPaused(false)
+        DebugLog.i("Listen pressed in the car")
+        when (val plan = planListenFromSaved(context)) {
+            is ListenPlan.NotYet -> ended(plan.problem.carMessage)
+            is ListenPlan.Ready -> try {
+                SessionService.start(context, plan.config)
+            } catch (e: IllegalStateException) {
+                // Android limits what an app that isn't on screen may start.
+                Session.pending = null
+                DebugLog.e("Android didn't let a session start from the car", e)
+                ended("Android didn't let VibeCheck start from the car. Press Listen on your phone instead.")
+            }
+        }
+    }
+
+    private fun stop() {
+        if (Session.ui.value.running) SessionService.stop(context)
+    }
+
+    /** Nothing playing. Cars show their list of things to play for this, or [problem] if there's one. */
+    private fun idleState(problem: String?): PlaybackStateCompat =
+        PlaybackStateCompat.Builder()
+            .setActions(PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID)
+            .setState(
+                if (problem == null) PlaybackStateCompat.STATE_NONE else PlaybackStateCompat.STATE_ERROR,
+                PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN,
+                0f,
+            )
+            .apply { if (problem != null) setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, problem) }
+            .build()
 
     /** Only pauses or carries on when that changes something, so a double tap can't undo itself. */
     private fun setPaused(paused: Boolean) {
@@ -112,7 +170,8 @@ internal class MediaCard(
         val builder = PlaybackStateCompat.Builder()
             .setActions(
                 PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
-                    PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP
+                    PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or
+                    PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
             )
         val secondsLeft = ui.secondsLeft
         val position = if (secondsLeft != null) {
@@ -170,6 +229,16 @@ internal class MediaCard(
     }
 
     companion object {
+        /** The id of the car's Listen button. */
+        const val LISTEN = "listen"
+
+        @SuppressLint("StaticFieldLeak") // It only holds the application, which is always there anyway.
+        private var card: MediaCard? = null
+
+        /** VibeCheck's one media card. Call it on the main thread. */
+        fun get(context: Context): MediaCard =
+            card ?: MediaCard(context.applicationContext).also { card = it }
+
         private const val ART_SIZE_PX = 512
         private const val ACTION_KEEP = "app.vibecheck.card.KEEP"
         private const val ACTION_SKIP = "app.vibecheck.card.SKIP"
