@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SavedPlaylists
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withContext
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val playlistCache = PlaylistCache(app)
+    private val heardSongs = HeardSongs(app)
     private val client = SpotifyClient.get(app)
     private val playlistLoader = PlaylistLoader(client, playlistCache)
 
@@ -121,7 +123,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.defaultPlaylistId = playlist.id
         prefs.defaultPlaylistName = playlist.name
         reloadSongs = false
+        refreshHeardCount()
         VibeCheckWidget.refreshIdle(getApplication<Application>())
+    }
+
+    /**
+     * How many songs of the Listen playlist you've already kept or skipped and that are still in
+     * it. Listen leaves those out. Refreshed with [refreshHeardCount].
+     */
+    var heardCount by mutableIntStateOf(0)
+        private set
+
+    fun refreshHeardCount() {
+        val id = defaultPlaylistId
+        viewModelScope.launch {
+            val count = if (id == null) 0 else heardSongs.count(id)
+            // The playlist may have been changed in Settings while the count was read.
+            if (id == defaultPlaylistId) heardCount = count
+        }
+    }
+
+    /** Start over: Listen plays every song of the Listen playlist again. */
+    fun forgetHeardSongs() {
+        val id = defaultPlaylistId ?: return
+        heardCount = 0
+        viewModelScope.launch {
+            heardSongs.clear(id)
+            DebugLog.i("Start over: forgot which songs of the Listen playlist were kept or skipped")
+        }
     }
 
     var cleanUp by mutableStateOf(prefs.cleanUp)
@@ -250,6 +279,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.clearTokens()
         playlistCache.clearAll()
         historyPage.deleteAll()
+        heardCount = 0
+        viewModelScope.launch { heardSongs.clearAll() }
         loggedIn = false
         forgetPlaylists()
     }

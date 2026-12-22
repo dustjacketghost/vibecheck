@@ -72,6 +72,18 @@ internal class PlaylistTidier(
     }
 
     /**
+     * The songs of [all] that haven't been kept or skipped yet: the ones a session plays.
+     * Kept or skipped songs that have since left the playlist are forgotten on the way.
+     */
+    suspend fun stillToHear(all: List<PlaylistEntry>): List<PlaylistEntry> {
+        val heard = host.heard.keepOnly(playlist.id, all.mapTo(HashSet()) { it.track.uri })
+        return if (heard.isEmpty()) all else all.filter { it.track.uri !in heard }
+    }
+
+    /** True while the playlist still holds [uri], counting what this session has taken out. */
+    private fun stillInPlaylist(uri: String) = allEntries.any { it.track.uri == uri && it.position !in removedPositions }
+
+    /**
      * After VibeCheck removes or puts back a song, updates the saved copy to match, under the
      * playlist's new version tag. Without a new tag the saved copy is dropped, so the next
      * session loads fresh.
@@ -96,10 +108,14 @@ internal class PlaylistTidier(
         if (d.undone) return
         // Saved before anything is removed, so a song never leaves the playlist without a trace.
         saveToHistory(d)
+        // Listen leaves the song out from now on. It comes off this list again below if
+        // clean-up takes it out of the playlist, because then there's nothing to leave out.
+        val uri = d.entry.track.uri
+        host.heard.add(playlist.id, uri)
         if (keepers == null) return
         try {
             if (d.kept) {
-                val added = addToKeepers(d.entry.track.uri)
+                val added = addToKeepers(uri)
                 if (added) d.addedTo = keepers.id
                 // Undo keep in History goes by this, so it never takes out a copy that was there before.
                 withContext(Dispatchers.IO) { host.history.setKeepAdded(d.time, added) }
@@ -107,6 +123,8 @@ internal class PlaylistTidier(
             if (d.undone) return
             // A kept song only leaves the playlist once it's safely in the keepers playlist.
             removeFromPlaylist(d)
+            // Another copy of the song may still be in the playlist. That one stays left out.
+            if (!stillInPlaylist(uri)) host.heard.remove(playlist.id, uri)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -268,6 +286,8 @@ internal class PlaylistTidier(
      */
     suspend fun reverse(d: Decision) {
         val uri = d.entry.track.uri
+        // Taken back, so the song counts as not heard yet, whatever Spotify says below.
+        host.heard.remove(playlist.id, uri)
         try {
             // It may already be back in the playlist, through Put back in History.
             if (d.removedFromPlaylist && d.entry.position in removedPositions) {

@@ -3,6 +3,7 @@ package app.vibecheck.session
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.HistoryLog
 import app.vibecheck.data.Listen
+import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.StatsLog
 import app.vibecheck.spotify.Device
@@ -217,6 +218,7 @@ class PretendHost(override val spotify: PretendSpotify = PretendSpotify()) : Ses
     override val songs = PlaylistCache(File(folder, "playlist-cache"))
     override val history = PretendHistory()
     override val stats = PretendStats()
+    override val heard = HeardSongs(File(folder, "heard-songs"))
     @Volatile var nudges = 0
 
     override fun now() = System.nanoTime() / 1_000_000
