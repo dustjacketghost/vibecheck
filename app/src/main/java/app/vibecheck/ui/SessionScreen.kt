@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package app.vibecheck.ui
 
@@ -9,8 +9,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +75,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,6 +84,7 @@ import app.vibecheck.MainViewModel
 import app.vibecheck.session.Command
 import app.vibecheck.session.Covers
 import app.vibecheck.session.Haptic
+import app.vibecheck.session.RecentChoice
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
@@ -97,6 +102,7 @@ private const val FLY_OFF_MS = 240
 internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) -> Unit) {
     val context = LocalContext.current
     var showQuickSettings by remember { mutableStateOf(false) }
+    var showRecent by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
     val track = ui.track
     val colors = MaterialTheme.colorScheme
@@ -190,9 +196,23 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 vm.vibrate(Haptic.SKIP)
                 Session.send(Command.SkipNow)
             }
-            RoundAction(Lucide.Undo, "Undo", 56.dp, enabled = ui.undoLabel != null, showLabel = vm.showButtonLabels) {
-                vm.vibrate(Haptic.UNDO)
-                Session.send(Command.Undo)
+            // A tap takes back the last keep or skip. Holding it opens the last few, to take back
+            // any one of them. If the last one is already taken back, a tap opens the list too.
+            RoundAction(
+                Lucide.Undo,
+                "Undo",
+                56.dp,
+                enabled = ui.undoLabel != null || ui.recent.isNotEmpty(),
+                showLabel = vm.showButtonLabels,
+                // Android gives a hold its own buzz.
+                onLongClick = { showRecent = true },
+            ) {
+                if (ui.undoLabel == null) {
+                    showRecent = true
+                } else {
+                    vm.vibrate(Haptic.UNDO)
+                    Session.send(Command.Undo)
+                }
             }
             RoundAction(
                 if (ui.paused) Lucide.Play else Lucide.Pause,
@@ -227,6 +247,30 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
         )
     }
 
+    // Closes once its last song is taken back, and doesn't spring open again at the next skip.
+    val nothingToTakeBack = ui.recent.isEmpty()
+    LaunchedEffect(nothingToTakeBack) { if (nothingToTakeBack) showRecent = false }
+    if (showRecent && !nothingToTakeBack) {
+        ModalBottomSheet(onDismissRequest = { showRecent = false }) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
+                Text("Take back", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    "The song goes back to how it was before you kept or skipped it. The music keeps playing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                )
+                // The newest five. An older one moves up when one of them is taken back.
+                ui.recent.take(5).forEach { choice ->
+                    RecentChoiceRow(choice) {
+                        vm.vibrate(Haptic.UNDO)
+                        Session.send(Command.UndoOne(choice.time))
+                    }
+                }
+            }
+        }
+    }
+
     if (showQuickSettings) {
         ModalBottomSheet(onDismissRequest = { showQuickSettings = false }) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -244,6 +288,35 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 }
             }
         }
+    }
+}
+
+/** One of the last few songs in Undo's list, with a button that takes just that one back. */
+@Composable
+private fun RecentChoiceRow(choice: RecentChoice, onUndo: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AsyncImage(
+            model = choice.track.imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceVariant),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(choice.track.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${choice.track.artists} · ${if (choice.kept) "Kept" else "Skipped"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        OutlinedButton(onClick = onUndo) { Text("Undo") }
     }
 }
 
@@ -566,6 +639,7 @@ private fun RoundAction(
     filled: Boolean = false,
     showLabel: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -575,21 +649,45 @@ private fun RoundAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width(76.dp).padding(top = if (big) 0.dp else 10.dp),
     ) {
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = CircleShape,
-            color = if (filled) Color.Transparent else colors.surfaceContainer,
-            contentColor = if (filled) accent.onGradient else tint,
-            border = if (filled) null else BorderStroke(1.5.dp, colors.outline),
-            modifier = Modifier
-                .size(size)
-                .graphicsLayer { alpha = if (enabled || filled) 1f else 0.55f }
-                .then(if (filled) Modifier.background(accent.gradient, CircleShape) else Modifier),
-        ) {
+        val color = if (filled) Color.Transparent else colors.surfaceContainer
+        val contentColor = if (filled) accent.onGradient else tint
+        val border = if (filled) null else BorderStroke(1.5.dp, colors.outline)
+        val look = Modifier
+            .size(size)
+            .graphicsLayer { alpha = if (enabled || filled) 1f else 0.55f }
+            .then(if (filled) Modifier.background(accent.gradient, CircleShape) else Modifier)
+        val content: @Composable () -> Unit = {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = label, modifier = Modifier.size(if (big) 32.dp else 24.dp))
             }
+        }
+        if (onLongClick == null) {
+            Surface(
+                onClick = onClick,
+                modifier = look,
+                enabled = enabled,
+                shape = CircleShape,
+                color = color,
+                contentColor = contentColor,
+                border = border,
+                content = content,
+            )
+        } else {
+            // A Surface that's a button only knows taps, so this one listens for a tap and a hold itself.
+            Surface(
+                modifier = look.clip(CircleShape).combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onLongClickLabel = "Show the last few songs",
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                ),
+                shape = CircleShape,
+                color = color,
+                contentColor = contentColor,
+                border = border,
+                content = content,
+            )
         }
         if (showLabel) {
             Spacer(Modifier.height(8.dp))

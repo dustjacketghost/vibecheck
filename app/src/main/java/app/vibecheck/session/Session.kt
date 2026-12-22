@@ -82,9 +82,17 @@ data class SessionUi(
     val lastAction: String? = null,
     /** Shown on the Undo button. Null when there's nothing to undo. */
     val undoLabel: String? = null,
+    /**
+     * The last few keeps and skips, newest first, for the list behind a long press on Undo. It
+     * shows the first five; the rest move up as those are taken back.
+     */
+    val recent: List<RecentChoice> = emptyList(),
     /** Shown once on the home screen after a session ends. */
     val finishedMessage: String? = null,
 )
+
+/** One of the last few keeps or skips of a session. [time] names it when it's taken back. */
+data class RecentChoice(val time: Long, val track: Track, val kept: Boolean)
 
 /**
  * The line under the song's name on the media card, the notification and the widget.
@@ -106,12 +114,17 @@ sealed interface Command {
     val needsSong: Boolean
         get() = when (this) {
             Keep, SkipNow, TogglePause, is AddTime -> true
-            Undo, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
+            Undo, is UndoOne, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
         }
 
     data object Keep : Command
     data object SkipNow : Command
     data object Undo : Command
+    /**
+     * Takes back one of the last few keeps or skips, picked from the list behind a long press on
+     * Undo. [time] is its [RecentChoice.time]. Unlike [Undo], the music stays where it is.
+     */
+    data class UndoOne(val time: Long) : Command
     /** Pauses Spotify and the countdown, or carries on if already paused. */
     data object TogglePause : Command
     data object Stop : Command

@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -362,6 +363,84 @@ class SessionTest {
         val (runner2, result2) = start(null)
         playing("a")
         stop(runner2, result2)
+    }
+
+    // ---------- Undo's list of the last few songs ----------
+
+    private fun recent() = Session.ui.value.recent.map { it.track.uri to it.kept }
+
+    private fun timeOf(name: String) = Session.ui.value.recent.first { it.track.uri == song(name) }.time
+
+    @Test fun anEarlierSkipCanBeTakenBackWhileTheMusicStaysWhereItIs() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"))
+        val (runner, result) = start(keepersList)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.SkipNow)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("c"), song("d")), songs("src"))
+        assertEquals(listOf(song("b") to false, song("a") to false), recent())
+
+        val plays = spotify.calls.count { it.startsWith("play") }
+        runner.send(Command.UndoOne(timeOf("a")))
+        eventually("a to leave Undo's list") { recent() == listOf(song("b") to false) }
+        cleanUpDone()
+        // a is back in its old place, b is still out, and c never stopped playing.
+        assertEquals(listOf(song("a"), song("c"), song("d")), songs("src"))
+        assertEquals(listOf(song("a") to 0, song("c") to 1, song("d") to 2), savedPlaces("src"))
+        assertEquals(listOf(song("b")), host.history.items.values.map { it.trackUri })
+        assertEquals(song("c"), Session.ui.value.track?.uri)
+        assertEquals(plays, spotify.calls.count { it.startsWith("play") })
+
+        // A tap on Undo still takes back the last one, b, and plays it again.
+        runner.send(Command.Undo)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c"), song("d")), songs("src"))
+        assertEquals(emptyList(), recent())
+        assertNull(Session.ui.value.undoLabel)
+        stop(runner, result)
+    }
+
+    @Test fun takingBackTheLastOneFromTheListLeavesTheMusicAloneToo() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.playlists["keep"] = mutableListOf(song("x"))
+        val (runner, result) = start(keepersList)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("x"), song("b")), songs("keep"))
+        assertEquals(1, Session.ui.value.keptCount)
+
+        runner.send(Command.UndoOne(timeOf("b")))
+        eventually("b to leave Undo's list") { recent() == listOf(song("a") to false) }
+        cleanUpDone()
+        assertEquals(listOf(song("x")), songs("keep"))
+        assertEquals(listOf(song("b"), song("c")), songs("src"))
+        assertEquals(0, Session.ui.value.keptCount)
+        assertEquals(song("c"), Session.ui.value.track?.uri)
+        // Nothing is left for a tap on Undo, but a is still in the list.
+        assertNull(Session.ui.value.undoLabel)
+        runner.send(Command.UndoOne(timeOf("a")))
+        eventually("a to leave Undo's list") { recent().isEmpty() }
+        cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c")), songs("src"))
+        assertEquals(emptyList(), host.history.items.values.map { it.trackUri })
+        assertEquals(emptySet(), heard())
+        stop(runner, result)
+    }
+
+    @Test fun theListRemembersTheLastTenSongs() = runBlocking {
+        spotify.playlists["src"] = "abcdefghijklm".map { song(it.toString()) }.toMutableList()
+        val (runner, result) = start(null)
+        for (name in "abcdefghijkl") {
+            playing(name.toString()); runner.send(Command.SkipNow)
+        }
+        playing("m")
+        assertEquals("lkjihgfedc".map { song(it.toString()) to false }, recent())
+        // A tap meant for a song that has dropped off the list does nothing.
+        runner.send(Command.UndoOne(0))
+        cleanUpDone()
+        assertEquals(10, recent().size)
+        stop(runner, result)
     }
 
     // ---------- Spotify plays another copy, or another song ----------
