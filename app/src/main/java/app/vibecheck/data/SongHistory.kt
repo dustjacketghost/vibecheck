@@ -6,6 +6,7 @@ import androidx.room3.Database
 import androidx.room3.Entity
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
@@ -76,6 +77,13 @@ interface HistoryDao {
 
     @Query("DELETE FROM history")
     suspend fun deleteAll()
+
+    /** Swaps everything for [items], all or nothing. */
+    @Transaction
+    suspend fun replaceAll(items: List<HistoryItem>) {
+        deleteAll()
+        saveAll(items)
+    }
 
     @Query("SELECT COUNT(*) FROM history")
     suspend fun count(): Int
@@ -217,6 +225,12 @@ object SongHistory : HistoryLog {
     }
 
     suspend fun clear() = dao().deleteAll()
+
+    /** Swaps History for the songs of a backup. */
+    suspend fun replaceAll(items: List<HistoryItem>) {
+        dao().replaceAll(items)
+        sessionChangeCount.update { it + 1 }
+    }
 
     private suspend fun dao(): HistoryDao = (db ?: open()).history()
 

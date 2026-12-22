@@ -55,6 +55,8 @@ object Lucide {
     val Play: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_play)
     val Plus: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_plus)
     val PutBack: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_put_back)
+    val RestoreBackup: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_restore_backup)
+    val SaveBackup: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_save_backup)
     val Reload: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_reload)
     val Search: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_search)
     val Settings: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_settings)

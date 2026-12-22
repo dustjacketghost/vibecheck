@@ -61,4 +61,20 @@ class HeardSongsTest {
         assertEquals(1, heard.count("liked/songs"))
         assertEquals(listOf("liked_songs.txt"), folder.list()!!.toList())
     }
+
+    @Test fun aBackupTakesEveryListAndPutsThemBack() = runBlocking {
+        heard.add("p", "spotify:track:a")
+        heard.add("p", "spotify:track:b")
+        heard.add("liked/songs", "spotify:track:c")
+        val saved = heard.all()
+        assertEquals(mapOf("liked_songs" to listOf("spotify:track:c"), "p" to listOf("spotify:track:a", "spotify:track:b")), saved)
+
+        heard.clear("p")
+        heard.add("q", "spotify:track:z")
+        heard.replaceAll(saved)
+        assertEquals(setOf("spotify:track:a", "spotify:track:b"), heard.load("p"))
+        assertEquals(setOf("spotify:track:c"), heard.load("liked/songs"))
+        // What the backup doesn't have is gone: a restore replaces, it doesn't add.
+        assertEquals(emptySet(), heard.load("q"))
+    }
 }

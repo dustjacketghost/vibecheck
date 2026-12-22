@@ -407,7 +407,7 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
     }
 }
 
-/** History, reloading playlists, updates, the debug log and logging out. */
+/** History, backups, reloading playlists, updates, the debug log and logging out. */
 @Composable
 private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> Unit) {
     val context = LocalContext.current
@@ -425,6 +425,13 @@ private fun AppTab(vm: MainViewModel, listening: Boolean, onShowHistory: () -> U
                 ActionRow(Lucide.History, "History", "Every song you've kept or skipped, with Put back", onShowHistory)
                 HorizontalDivider()
                 HistoryLimits(vm)
+            }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                BackupRows(vm, listening)
             }
             Card(
                 Modifier.fillMaxWidth(),

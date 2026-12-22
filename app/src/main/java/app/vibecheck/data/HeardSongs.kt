@@ -57,6 +57,22 @@ class HeardSongs(private val dir: File) {
         Unit
     }
 
+    /** Every playlist's list, by playlist id, for a backup. */
+    suspend fun all(): Map<String, List<String>> = locked {
+        dir.listFiles().orEmpty()
+            .filter { it.name.endsWith(".txt") }
+            .sortedBy { it.name }
+            .associate { it.name.removeSuffix(".txt").let { id -> id to read(id).toList() } }
+    }
+
+    /** Swaps every list for the ones in a backup. */
+    suspend fun replaceAll(lists: Map<String, List<String>>) = locked {
+        dir.listFiles()?.forEach { it.delete() }
+        lists.forEach { (playlistId, songs) ->
+            write(playlistId, songs.filterTo(LinkedHashSet()) { it.isNotBlank() && '\n' !in it })
+        }
+    }
+
     private fun read(playlistId: String): Set<String> {
         val file = fileFor(playlistId)
         if (!file.exists()) return emptySet()

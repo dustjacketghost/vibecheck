@@ -11,6 +11,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Keep history:** in Settings, on the App tab, limit History by age, number of songs or size (1, 5 or 20 MB). The oldest songs drop off first, and it asks before removing any when you pick a new limit. Nothing changes in Spotify.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
 - **Take back an earlier song:** hold **Undo** on the listening page to see your last five keeps and skips, and tap **Undo** beside the one you want. That song goes back to how it was, and the music keeps playing where it is. The session remembers its last ten, so an older one moves up as you take one back. A plain tap on Undo works as before.
+- **Backups:** in Settings, under App, **Save a backup** writes your History, Stats, settings and which songs you still have to hear to one file, which you keep wherever you like: Downloads, Google Drive, another phone. **Restore from a backup** reads such a file back in and asks before it replaces anything. Your Spotify sign-in is never in the file, nothing changes in Spotify, and a restore never switches clean-up on.
 - **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. The home screen shows how many are done and how many are left, and **Start over** lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
 - **Keep** stops the countdown so the song plays through.
 - **Skip now** moves on right away.
@@ -88,10 +89,12 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 app/src/main/java/app/vibecheck/
 ├── MainActivity.kt            Entry point and Spotify login redirect
 ├── MainViewModel.kt           Screen state: login, playlists, settings
+├── BackupPage.kt              Saving a backup and restoring from one
 ├── data/Prefs.kt              Settings and tokens saved on the phone
 ├── data/PlaylistCache.kt      Each playlist's songs, saved on the phone
 ├── data/HeardSongs.kt         Songs already kept or skipped, which Listen leaves out
 ├── data/SongHistory.kt        History: every keep and skip
+├── data/BackupFile.kt         Writing and reading a backup file
 ├── data/ListenStats.kt        What Stats counts
 ├── data/MusicBrainz.kt        Genres for Stats, from MusicBrainz
 ├── spotify/SpotifyAuth.kt     PKCE login
@@ -112,7 +115,8 @@ app/src/test/java/app/vibecheck/
 ├── session/SessionTest.kt     Whole sessions: keep, skip, Undo, duplicates, timing
 ├── session/PlaylistLoaderTest.kt
 ├── data/PlaylistCacheTest.kt
-└── data/HeardSongsTest.kt
+├── data/HeardSongsTest.kt
+└── data/BackupFileTest.kt     A backup gives back what went in, and turns away a damaged file
 ```
 
 ### Automatic tests
