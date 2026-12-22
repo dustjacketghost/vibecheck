@@ -351,8 +351,9 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
 
     /** Returns null when nothing is playing anywhere. */
     override suspend fun playback(): PlaybackState? {
-        // With a market, Spotify says which playlist song it swapped a regional copy in for
-        // (linked_from). Without one, the swapped-in copy looks like a different song.
+        // With a market, Spotify can say which playlist song it swapped a regional copy in for
+        // (linked_from). It stopped doing that for personal apps in February 2026, so SkipRunner
+        // also works it out for itself.
         val text = call("GET", "/me/player", mapOf("market" to "from_token"))
         if (text.isNullOrBlank()) return null
         val json = JSONObject(text)
