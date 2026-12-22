@@ -133,6 +133,8 @@ To run them yourself:
 
 Built with Kotlin, Jetpack Compose, OkHttp, Coil (for album art) and Room (for History and Stats).
 
+Release builds go through Android's code shrinker (R8), which leaves out code and pictures the app never uses, so the download is smaller. Its rules are in `app/proguard-rules.pro`. Names in the code are kept as written, so the debug log stays readable.
+
 To build on your own computer, you need the Android SDK (Android Studio installs it) and JDK 17:
 
 ```bash
