@@ -128,10 +128,15 @@ class SkipRunner(
             withContext(Dispatchers.IO) { runCatching { host.stats.prepare() } }
             DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
             val all = tidier.loadSongs(config.reloadSongs) { status(it) }
-            queue = withContext(Dispatchers.Default) { config.sort.sort(all) }
+            // Songs kept or skipped in an earlier session aren't played again, whatever the order.
+            val toHear = tidier.stillToHear(all)
+            if (toHear.size < all.size) DebugLog.i("Leaving out ${all.size - toHear.size} songs already kept or skipped")
+            queue = withContext(Dispatchers.Default) { config.sort.sort(toHear) }
             if (queue.isEmpty()) {
                 return if (all.isEmpty() && playlist.trackCount > 0) {
                     "Spotify didn't send the songs in ${playlist.name}. It only shares the songs of playlists you own."
+                } else if (all.isNotEmpty()) {
+                    "You've already kept or skipped every song in ${playlist.name}. Tap Start over under Listen to hear them again."
                 } else {
                     "There are no playable songs in ${playlist.name} to go through."
                 }

@@ -291,6 +291,79 @@ class SessionTest {
         assertEquals(3, saved("src").total)
     }
 
+    // ---------- Only songs still to hear ----------
+
+    private fun heard() = runBlocking { host.heard.load("src") }
+
+    @Test fun songsKeptOrSkippedAreLeftOutOfTheNextSession() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        stop(runner, result)
+        assertEquals(setOf(song("a"), song("b")), heard())
+        assertEquals(listOf(song("a"), song("b"), song("c"), song("d")), songs("src"), "clean-up is off, so the playlist is untouched")
+
+        val (runner2, result2) = start(null)
+        playing("c")
+        assertEquals(2, Session.ui.value.total)
+        stop(runner2, result2)
+    }
+
+    @Test fun undoLetsTheSongPlayAgainNextTime() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(setOf(song("a")), heard())
+        runner.send(Command.Undo); playing("a"); cleanUpDone()
+        assertEquals(emptySet(), heard())
+        stop(runner, result)
+
+        val (runner2, result2) = start(null)
+        playing("a")
+        stop(runner2, result2)
+    }
+
+    @Test fun aSongCleanUpTookOutIsntRememberedButItsOtherCopyIs() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("a"), song("c"))
+        val (runner, result) = start(keepersList)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        // The first copy of a is gone, but the second is still in the playlist, so a stays left out.
+        assertEquals(listOf(song("b"), song("a"), song("c")), songs("src"))
+        assertEquals(setOf(song("a")), heard())
+        runner.send(Command.SkipNow)
+        playing("a"); cleanUpDone()
+        // b has left the playlist altogether, so there's nothing to leave out.
+        assertEquals(setOf(song("a")), heard())
+        stop(runner, result)
+
+        val (runner2, result2) = start(keepersList)
+        playing("c")
+        stop(runner2, result2)
+    }
+
+    @Test fun whenEverySongHasBeenJudgedTheSessionSaysSo() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        host.heard.add("src", song("a"))
+        host.heard.add("src", song("b"))
+        host.heard.add("src", song("gone"))
+        val (_, result) = start(null)
+        assertEquals(
+            "You've already kept or skipped every song in Source. Tap Start over under Listen to hear them again.",
+            result.await(),
+        )
+        assertEquals(setOf(song("a"), song("b")), heard(), "a song that left the playlist is forgotten")
+
+        // Start over.
+        host.heard.clear("src")
+        val (runner2, result2) = start(null)
+        playing("a")
+        stop(runner2, result2)
+    }
+
     // ---------- Spotify plays another copy, or another song ----------
 
     @Test fun anotherCopyWithADifferentTitleIsRecognizedStraightAway() = runBlocking {

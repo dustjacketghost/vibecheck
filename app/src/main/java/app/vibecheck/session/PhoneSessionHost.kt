@@ -3,6 +3,7 @@ package app.vibecheck.session
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.HistoryLog
 import app.vibecheck.data.ListenStats
 import app.vibecheck.data.PlaylistCache
@@ -22,6 +23,7 @@ class PhoneSessionHost(context: Context) : SessionHost {
     override val songs = PlaylistCache(this.context)
     override val history: HistoryLog = SongHistory
     override val stats: StatsLog = ListenStats
+    override val heard = HeardSongs(this.context)
 
     override fun now() = SystemClock.elapsedRealtime()
 

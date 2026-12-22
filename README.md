@@ -10,6 +10,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Every page while you listen:** the menu at the top of the listening page opens Home, History, Stats and Settings without stopping the music. The song playing now stays in a bar at the bottom, with its countdown, Skip and Keep. Tap the bar to go back to the song.
 - **Keep history:** in Settings, on the App tab, limit History by age, number of songs or size (1, 5 or 20 MB). The oldest songs drop off first, and it asks before removing any when you pick a new limit. Nothing changes in Spotify.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
+- **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. The home screen shows how many are done and how many are left, and **Start over** lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
 - **Keep** stops the countdown so the song plays through.
 - **Skip now** moves on right away.
 - It keeps working with the screen off. On Android 13 and later, VibeCheck gets its own card in the media controls at the top of the notification shade and on the lock screen: album art, the countdown as the progress bar, a big **Pause** button, **Keep** on the left, **Skip** on the right, and **Stop** and **Undo** next to them. Spotify's own card stays too; swipe sideways between them. On older Android versions it's a notification with Keep, Pause and Skip buttons.
@@ -88,6 +89,7 @@ app/src/main/java/app/vibecheck/
 ├── MainViewModel.kt           Screen state: login, playlists, settings
 ├── data/Prefs.kt              Settings and tokens saved on the phone
 ├── data/PlaylistCache.kt      Each playlist's songs, saved on the phone
+├── data/HeardSongs.kt         Songs already kept or skipped, which Listen leaves out
 ├── data/SongHistory.kt        History: every keep and skip
 ├── data/ListenStats.kt        What Stats counts
 ├── data/MusicBrainz.kt        Genres for Stats, from MusicBrainz
@@ -108,7 +110,8 @@ app/src/test/java/app/vibecheck/
 ├── session/Pretend.kt         A pretend Spotify and phone for tests
 ├── session/SessionTest.kt     Whole sessions: keep, skip, Undo, duplicates, timing
 ├── session/PlaylistLoaderTest.kt
-└── data/PlaylistCacheTest.kt
+├── data/PlaylistCacheTest.kt
+└── data/HeardSongsTest.kt
 ```
 
 ### Automatic tests

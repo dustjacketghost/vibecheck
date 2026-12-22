@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -292,6 +294,7 @@ private fun HomeScreen(
 ) {
     val context = LocalContext.current
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
+    var confirmStartOver by remember { mutableStateOf(false) }
 
     // Ask for notification permission (Android 13+) so the Keep / Pause / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -332,6 +335,10 @@ private fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.updates.checkForUpdate() }
 
     val listening = session.running
+    // How many songs Listen will leave out. Counted again whenever a session ends or the playlist changes.
+    LaunchedEffect(listening, vm.defaultPlaylistId) {
+        if (!listening) vm.refreshHeardCount()
+    }
     if (page == Page.SETTINGS) {
         SettingsScreen(vm, listening, onBack = onBack, onShowHistory = { onOpenPage(Page.HISTORY) })
         return
@@ -395,6 +402,9 @@ private fun HomeScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 10.dp),
             )
+            if (!listening && playlist != null && vm.heardCount > 0) {
+                StillToHear(done = vm.heardCount, total = playlist.trackCount, onStartOver = { confirmStartOver = true })
+            }
             // Whether Listen will tidy the playlist, so it's clear before starting. Tap to change it.
             val cleanUpStatus = when {
                 // The session goes by the settings it started with, so the ones for next time could mislead here.
@@ -425,6 +435,61 @@ private fun HomeScreen(
         }
         Spacer(Modifier.height(48.dp))
     }
+    }
+
+    if (confirmStartOver) {
+        AlertDialog(
+            onDismissRequest = { confirmStartOver = false },
+            title = { Text("Start over?") },
+            text = {
+                Text(
+                    "Listen will play every song in ${vm.defaultPlaylistName ?: "this playlist"} again, including the " +
+                        (if (vm.heardCount == 1) "one" else "%,d".format(vm.heardCount)) +
+                        " you've already kept or skipped. History, Stats and Spotify stay as they are."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStartOver = false
+                    vm.forgetHeardSongs()
+                }) { Text("Start over") }
+            },
+            dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/**
+ * Under Listen: how many songs of the playlist you've already kept or skipped, which Listen
+ * leaves out, and Start over, which lets them all play again.
+ */
+@Composable
+private fun StillToHear(done: Int, total: Int, onStartOver: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val left = (total - done).coerceAtLeast(0)
+    val share = if (total > 0) (done.toFloat() / total).coerceIn(0.02f, 1f) else 1f
+    Column(Modifier.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth(0.7f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceVariant)) {
+            Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(LocalAccent.current.gradient))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "%,d done · %,d still to hear ·".format(done, left),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Text(
+                "Start over",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onStartOver)
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+            )
+        }
     }
 }
 
