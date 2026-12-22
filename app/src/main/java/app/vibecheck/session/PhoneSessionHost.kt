@@ -29,8 +29,13 @@ class PhoneSessionHost(context: Context) : SessionHost {
 
     override fun now() = SystemClock.elapsedRealtime()
 
-    // Neither of these needs a permission. The mode only says that there's a call, not whose.
-    override fun musicPlaying() = audio.isMusicActive && audio.mode == AudioManager.MODE_NORMAL
+    override fun musicPlaying() = audio.isMusicActive && !inCall()
+
+    // Needs no permission. It only says that there's a call, not whose.
+    override fun inCall() = when (audio.mode) {
+        AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> true
+        else -> false
+    }
 
     override fun nudge() {
         if (prefs.nudgeBeforeSkip) haptics.play(Haptic.NUDGE)

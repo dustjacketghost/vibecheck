@@ -30,6 +30,9 @@ interface SessionHost {
      */
     fun musicPlaying(): Boolean
 
+    /** True while a call is ringing or going on, in the Phone app or any other. */
+    fun inCall(): Boolean
+
     /** Buzzes to say a skip is coming, if that's turned on in Settings. */
     fun nudge()
 

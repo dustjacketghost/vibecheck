@@ -174,7 +174,9 @@ class PretendSpotify : Spotify {
         startedAt = System.nanoTime()
         interloper = upNext.removeFirstOrNull()
         if (interloper != null) return
-        if (at + 1 < playing.size) at++ else isPlaying = false
+        // Skipping starts the music, even if it was paused.
+        isPlaying = at + 1 < playing.size
+        if (isPlaying) at++
     }
 
     override suspend fun playback(): PlaybackState? {
@@ -231,7 +233,9 @@ class PretendHost(override val spotify: PretendSpotify = PretendSpotify()) : Ses
     override fun nudge() { nudges++ }
     /** False: the phone's sound says nothing useful, as when Spotify plays on a speaker. */
     @Volatile var hearsSpotify = true
-    override fun musicPlaying() = hearsSpotify && spotify.isPlaying
+    @Volatile var onACall = false
+    override fun musicPlaying() = hearsSpotify && spotify.isPlaying && !onACall
+    override fun inCall() = onACall
     override fun preloadCovers(urls: List<String>) {}
     override fun openSpotify() {}
 

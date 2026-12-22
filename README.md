@@ -17,7 +17,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Skip now** moves on right away.
 - It keeps working with the screen off. On Android 13 and later, VibeCheck gets its own card in the media controls at the top of the notification shade and on the lock screen: album art, the countdown as the progress bar, a big **Pause** button, **Keep** on the left, **Skip** on the right, and **Stop** and **Undo** next to them. Spotify's own card stays too; swipe sideways between them. On older Android versions it's a notification with Keep, Pause and Skip buttons.
 - **Home-screen widget:** long-press your home screen, tap **Widgets** and add VibeCheck. During a session it shows the song, its album art, the countdown and Skip, Undo, Pause and Keep buttons, in the same order as the listening page. It has no background, so it sits right on your wallpaper. The rest of the time its **Listen** button opens VibeCheck and starts your default playlist.
-- Pausing Spotify pauses the countdown too, and so does a phone call. If Spotify carries on after the call, so does the countdown.
+- Pausing Spotify pauses the countdown too. A phone call pauses both, and they stay paused until you press Play, so no song is skipped while you're talking.
 
 ## What you need
 
