@@ -27,7 +27,7 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.35"
+        versionName = "0.2.36"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -44,7 +44,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // The code shrinker (R8) leaves out code and pictures the app never uses, which makes
+            // the APK smaller. Its rules are in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
