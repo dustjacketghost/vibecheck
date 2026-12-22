@@ -272,6 +272,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Finding and installing a newer VibeCheck. */
     val updates = AppUpdates(viewModelScope, prefs)
 
+    /** Saving a backup file and restoring from one. */
+    val backup = BackupPage(app, viewModelScope, prefs, heardSongs, { message = it }, ::settingsRestored)
+
+    /** Reads every setting again once a backup is restored, so each page shows what's saved now. */
+    private fun settingsRestored() {
+        listenSeconds = prefs.listenSeconds
+        startPercent = prefs.startPercent
+        extraSeconds = prefs.extraSeconds
+        longExtraSeconds = prefs.longExtraSeconds
+        showButtonLabels = prefs.showButtonLabels
+        hapticStrength = HapticStrength.fromName(prefs.hapticStrength)
+        nudgeBeforeSkip = prefs.nudgeBeforeSkip
+        accent = Accent.fromName(prefs.accent)
+        sortOrder = SortOrder.fromName(prefs.sortOrder)
+        defaultPlaylistId = prefs.defaultPlaylistId
+        defaultPlaylistName = prefs.defaultPlaylistName
+        cleanUp = prefs.cleanUp
+        keepersId = prefs.keepersId
+        reloadSongs = false
+        DebugLog.i("Clean-up is ${if (cleanUp) "on" else "off"} after restoring a backup")
+        refreshHeardCount()
+        historyPage.settingsRestored()
+        stats.settingsRestored()
+        VibeCheckWidget.refreshIdle(getApplication<Application>())
+    }
+
     /** True when the songs of [playlist] are saved on the phone from an earlier session. */
     fun hasSavedSongs(playlist: Playlist) = playlistCache.has(playlist.id)
 

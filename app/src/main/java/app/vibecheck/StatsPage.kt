@@ -45,6 +45,15 @@ class StatsPage internal constructor(
         private set
     private var genreJob: Job? = null
 
+    /** Shows what a restored backup put in place: its settings for Stats and its listens. */
+    internal fun settingsRestored() {
+        statsPeriod = StatsPeriod.fromName(prefs.statsPeriod)
+        statsTab = prefs.statsTab
+        hiddenStats = prefs.hiddenStats
+        genreNote = null
+        loadStats()
+    }
+
     fun updateStatsPeriod(period: StatsPeriod) {
         statsPeriod = period
         prefs.statsPeriod = period.name

@@ -8,6 +8,7 @@ import androidx.room3.Index
 import androidx.room3.Insert
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
@@ -105,6 +106,18 @@ interface ListenDao {
 
     @Query("SELECT COUNT(*) FROM listens")
     suspend fun count(): Int
+
+    @Query("SELECT * FROM listens ORDER BY id")
+    suspend fun all(): List<Listen>
+
+    /** Swaps everything for [listens] and [genres], all or nothing. */
+    @Transaction
+    suspend fun replaceAll(listens: List<Listen>, genres: List<TrackGenres>) {
+        deleteAll()
+        deleteGenres()
+        addAll(listens)
+        saveGenres(genres)
+    }
 
     @Query("DELETE FROM listens")
     suspend fun deleteAll()
@@ -205,6 +218,15 @@ object ListenStats : StatsLog {
         dao().deleteAll()
         dao().deleteGenres()
     }
+
+    /** Every listen and every saved genre, for a backup. */
+    suspend fun everything(): Pair<List<Listen>, List<TrackGenres>> {
+        val dao = dao()
+        return dao.all() to dao.genres()
+    }
+
+    /** Swaps Stats for the listens and genres of a backup. */
+    suspend fun replaceAll(listens: List<Listen>, genres: List<TrackGenres>) = dao().replaceAll(listens, genres)
 
     /**
      * Looks up genres for up to [limit] songs that don't have them yet, most recently heard first.

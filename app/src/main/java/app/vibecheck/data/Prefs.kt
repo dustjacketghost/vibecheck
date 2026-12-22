@@ -198,6 +198,52 @@ class Prefs(context: Context) {
 
     val isLoggedIn: Boolean get() = refreshToken != null
 
+    // ---------- Backup ----------
+
+    /** When the last backup file was saved, in milliseconds since 1970. 0 if never. */
+    var lastBackupAt: Long
+        get() = sp.getLong("last_backup_at", 0L)
+        set(value) = sp.edit { putLong("last_backup_at", value) }
+
+    /** How big that file was, in bytes. */
+    var lastBackupBytes: Long
+        get() = sp.getLong("last_backup_bytes", 0L)
+        set(value) = sp.edit { putLong("last_backup_bytes", value) }
+
+    /**
+     * The settings a backup holds: only the ones named in [BACKED_UP_NUMBERS] and the lists after
+     * it. The sign-in, the app's Spotify ID and everything else that belongs to this phone stay out.
+     */
+    fun settingsForBackup(): BackupSettings {
+        val all = sp.all
+        @Suppress("UNCHECKED_CAST")
+        return BackupSettings(
+            numbers = BACKED_UP_NUMBERS.mapNotNull { k -> (all[k] as? Int)?.let { k to it } }.toMap(),
+            texts = BACKED_UP_TEXTS.mapNotNull { k -> (all[k] as? String)?.let { k to it } }.toMap(),
+            switches = BACKED_UP_SWITCHES.mapNotNull { k -> (all[k] as? Boolean)?.let { k to it } }.toMap(),
+            lists = BACKED_UP_LISTS.mapNotNull { k -> (all[k] as? Set<String>)?.let { k to it.toSet() } }.toMap(),
+        )
+    }
+
+    /**
+     * Puts a backup's settings in place of this phone's. A setting the backup doesn't have goes
+     * back to how a new install has it, and anything in the backup that isn't one of the settings
+     * above is ignored. Clean-up is never switched on by a restore: it changes playlists in a way
+     * Spotify can't undo, so it only comes on when it's turned on in Settings.
+     */
+    fun restoreSettings(s: BackupSettings) {
+        val cleanUpNow = cleanUp
+        sp.edit(commit = true) {
+            BACKED_UP_NUMBERS.forEach { k -> s.numbers[k]?.let { putInt(k, it) } ?: remove(k) }
+            BACKED_UP_TEXTS.forEach { k -> s.texts[k]?.let { putString(k, it) } ?: remove(k) }
+            BACKED_UP_SWITCHES.forEach { k -> s.switches[k]?.let { putBoolean(k, it) } ?: remove(k) }
+            BACKED_UP_LISTS.forEach { k -> s.lists[k]?.let { putStringSet(k, it) } ?: remove(k) }
+            putBoolean(KEY_CLEAN_UP, cleanUpNow && s.switches[KEY_CLEAN_UP] == true)
+            // Stats came from the backup, so History's songs mustn't be copied into them again.
+            putBoolean("stats_copied_history", true)
+        }
+    }
+
     fun clearTokens() = synchronized(secrets) {
         secrets[KEY_ACCESS] = null
         secrets[KEY_REFRESH] = null
@@ -236,5 +282,17 @@ class Prefs(context: Context) {
         const val KEY_START = "start_percent"
         const val KEY_SORT = "sort_order"
         const val KEY_UPDATE_CHECK = "last_update_check"
+        const val KEY_CLEAN_UP = "clean_up"
+
+        val BACKED_UP_NUMBERS = listOf(
+            KEY_LISTEN, KEY_START, "extra_seconds", "long_extra_seconds",
+            "history_max_days", "history_max_songs", "history_max_mb",
+        )
+        val BACKED_UP_TEXTS = listOf(
+            KEY_SORT, "accent", "haptic_strength", "history_view", "stats_tab", "stats_period",
+            "default_playlist", "default_playlist_name", "keepers_id",
+        )
+        val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", KEY_CLEAN_UP, "genres_from_musicbrainz")
+        val BACKED_UP_LISTS = listOf("hidden_stats")
     }
 }

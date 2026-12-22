@@ -95,6 +95,17 @@ class HistoryPage internal constructor(
         }
     }
 
+    /** Shows what a restored backup put in place: its settings for History and its songs. */
+    internal fun settingsRestored() {
+        historyView = prefs.historyView
+        historyMaxDays = prefs.historyMaxDays
+        historyMaxSongs = prefs.historyMaxSongs
+        historyMaxMb = prefs.historyMaxMb
+        historyNotice = null
+        loadHistory()
+        loadHistoryStats()
+    }
+
     fun loadHistoryStats() {
         historyWork("Couldn't read History's size") { historyStats = withContext(Dispatchers.IO) { SongHistory.stats() } }
     }
