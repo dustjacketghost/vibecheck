@@ -584,10 +584,7 @@ class SkipRunner(
         if (!inCall) {
             callEndedAt = n
             quietAfterCall = false
-            if (heldByCall) {
-                DebugLog.i("Call ended; waiting for Play")
-                if (current != null) status(callNote())
-            }
+            if (heldByCall) DebugLog.i("Call ended; waiting for Play")
             return
         }
         if (pausedRemaining != null && pausedByYou) return
@@ -600,11 +597,7 @@ class SkipRunner(
             pausedSince = n
             listen?.observe(false, n)
         }
-        status(callNote())
     }
-
-    private fun callNote() =
-        if (wasInCall) "Paused for your call." else "Paused after your call. Press Play to carry on."
 
     /**
      * Spotify is playing while a call has the session on hold. Around the call that's Spotify's own
@@ -857,11 +850,9 @@ class SkipRunner(
             if (!state.isPlaying) {
                 if (!wasInCall) quietAfterCall = true
             } else if (holdMusic(n)) {
-                status(callNote())
                 return null
             } else {
                 heldByCall = false
-                status("")
             }
         }
 
@@ -925,7 +916,6 @@ class SkipRunner(
         if (heldByCall) {
             pausedRemaining = listenMs
             pausedSince = n
-            status(callNote())
             if (state.isPlaying) holdMusic(n)
         } else if (state.isPlaying) {
             pausedRemaining = null

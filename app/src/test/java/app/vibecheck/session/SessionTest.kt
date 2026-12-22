@@ -548,13 +548,12 @@ class SessionTest {
         eventually("the countdown to pause", timeoutMs = 2_500) { Session.ui.value.paused }
         val left = Session.ui.value.secondsLeft
         delay(2_000)
-        assertEquals("Paused for your call.", Session.ui.value.status)
         callEnds()
         eventually("Spotify to be paused again", timeoutMs = 3_000) { !spotify.isPlaying }
         delay(7_000) // longer than the song had left
         assertTrue(Session.ui.value.paused)
         assertEquals(left, Session.ui.value.secondsLeft)
-        assertEquals("Paused after your call. Press Play to carry on.", Session.ui.value.status)
+        assertEquals("", Session.ui.value.status)
         assertEquals(listOf(song("a"), song("b")), songs("src"), "nothing was taken out")
 
         runner.send(Command.TogglePause)
