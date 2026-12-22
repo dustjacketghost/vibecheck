@@ -115,6 +115,8 @@ app/src/test/java/app/vibecheck/
 
 Every build on GitHub first runs the tests in `app/src/test`. They play whole sessions against a pretend Spotify and check what ends up in the playlists, in History and in the songs saved on the phone, including songs that are in a playlist twice, songs already in the kept-songs playlist, and Undo. If a test fails, nothing is built or released. Then Android's code checker (lint) runs, and its errors stop the build too.
 
+On a pull request, the finished app is also installed on a pretend phone (an emulator) and opened, to check that its first screen shows and stays open. It doesn't log in to Spotify, so it can't tell whether listening works.
+
 To run them yourself:
 
 ```bash
