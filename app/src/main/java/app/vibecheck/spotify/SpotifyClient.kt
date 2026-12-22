@@ -461,6 +461,8 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
             reason == "PREMIUM_REQUIRED" -> "Spotify Premium is needed so VibeCheck can control playback."
             reason == "NO_ACTIVE_DEVICE" -> "Spotify isn't open on your phone. Open Spotify, then try again."
             code == 429 -> "Spotify says VibeCheck is making too many requests. Wait a bit and try again."
+            // Spotify's words for "not possible right now", such as during a phone call.
+            code == 403 && raw?.contains("Restriction violated") == true -> "Spotify can't do that right now. Try again in a moment."
             code == 403 -> "Spotify refused that request" + (raw?.let { ": $it" } ?: ".")
             else -> raw ?: "Spotify error ($code)."
         }

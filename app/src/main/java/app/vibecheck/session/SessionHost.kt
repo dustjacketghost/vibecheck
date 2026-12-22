@@ -23,6 +23,16 @@ interface SessionHost {
     /** Milliseconds on a clock that keeps counting while the phone sleeps and never jumps. */
     fun now(): Long
 
+    /**
+     * True while music is coming out of this phone and no call is ringing or going on. It costs
+     * nothing to ask, so it's how a session notices at once that something interrupted Spotify.
+     * Only a hint: another app can be the one playing, or Spotify can be playing on a speaker.
+     */
+    fun musicPlaying(): Boolean
+
+    /** True while a call is ringing or going on, in the Phone app or any other. */
+    fun inCall(): Boolean
+
     /** Buzzes to say a skip is coming, if that's turned on in Settings. */
     fun nudge()
 

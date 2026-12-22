@@ -59,7 +59,8 @@ class PretendSpotify : Spotify {
     private val versions = mutableMapOf<String, Int>()
     private var playing: List<String> = emptyList()
     private var at = -1
-    private var isPlaying = false
+    /** Tests change this to pause or carry on without VibeCheck, as a phone call does. */
+    @Volatile var isPlaying = false
 
     private fun called(name: String) {
         calls += name
@@ -153,13 +154,18 @@ class PretendSpotify : Spotify {
 
     override suspend fun resume(deviceId: String) {
         called("resume")
+        if (isPlaying) throw refused()
         isPlaying = true
     }
 
     override suspend fun pause() {
         called("pause")
+        if (!isPlaying) throw refused()
         isPlaying = false
     }
+
+    /** What Spotify answers when asked to pause a song that's already paused. */
+    private fun refused() = SpotifyException(403, "UNKNOWN", "Player command failed: Restriction violated")
 
     override suspend fun seek(positionMs: Long) = called("seek")
 
@@ -168,7 +174,9 @@ class PretendSpotify : Spotify {
         startedAt = System.nanoTime()
         interloper = upNext.removeFirstOrNull()
         if (interloper != null) return
-        if (at + 1 < playing.size) at++ else isPlaying = false
+        // Skipping starts the music, even if it was paused.
+        isPlaying = at + 1 < playing.size
+        if (isPlaying) at++
     }
 
     override suspend fun playback(): PlaybackState? {
@@ -223,6 +231,11 @@ class PretendHost(override val spotify: PretendSpotify = PretendSpotify()) : Ses
 
     override fun now() = System.nanoTime() / 1_000_000
     override fun nudge() { nudges++ }
+    /** False: the phone's sound says nothing useful, as when Spotify plays on a speaker. */
+    @Volatile var hearsSpotify = true
+    @Volatile var onACall = false
+    override fun musicPlaying() = hearsSpotify && spotify.isPlaying && !onACall
+    override fun inCall() = onACall
     override fun preloadCovers(urls: List<String>) {}
     override fun openSpotify() {}
 

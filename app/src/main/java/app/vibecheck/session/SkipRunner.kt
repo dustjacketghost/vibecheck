@@ -7,6 +7,7 @@ import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
+import app.vibecheck.spotify.SpotifyException
 import app.vibecheck.spotify.Track
 import app.vibecheck.spotify.pickDevice
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,11 @@ import kotlin.math.abs
  * The next song goes on the card as soon as the last one is done, before Spotify has started it.
  *
  * It checks Spotify every few seconds instead of every second, to stay well inside Spotify's
- * request limits, and keeps the countdown itself on the phone.
+ * request limits, and keeps the countdown itself on the phone. When the phone goes quiet or
+ * starts playing again, it checks straight away (see [soundCheckDue]).
+ *
+ * A phone call pauses the session until Play is pressed, so no song is skipped, or taken out of
+ * the playlist, while nobody is listening (see [watchForCalls]).
  */
 class SkipRunner(
     private val host: SessionHost,
@@ -72,6 +77,20 @@ class SkipRunner(
     /** When the song playing now should end, by this phone's clock. 0 when that isn't known. */
     private var songEndsAt = 0L
     private var skipRequestedAt = 0L
+    /** Whether music was playing on this phone at the last look. */
+    private var musicWasPlaying = false
+    /** How many early checks on Spotify are left since the music last stopped or started. */
+    private var soundChecksLeft = 0
+    private var nextSoundCheck = 0L
+    /** Whether there was a phone call at the last look, and when the last one ended (0 before that). */
+    private var wasInCall = false
+    private var callEndedAt = 0L
+    /** True from the start of a phone call until Play is pressed. */
+    private var heldByCall = false
+    /** True once Spotify has been seen paused since the call ended. */
+    private var quietAfterCall = false
+    /** True while the pause is one asked for in VibeCheck. */
+    private var pausedByYou = false
     /** When Spotify was last asked to change songs. It's checked more often just after. */
     private var askedAt = 0L
     /** Songs Spotify may still report for a moment after [playFrom] asked for a different one. */
@@ -156,6 +175,8 @@ class SkipRunner(
                 delay(1_500)
             }
             status("Starting ${playlist.name}…")
+            // Listen pressed during a call means play now, so only a call that starts later counts.
+            wasInCall = host.inCall()
             playFrom(0)
 
             while (true) {
@@ -256,6 +277,7 @@ class SkipRunner(
     private suspend fun handle(command: Command): String? {
         if (command == Command.Stop) return "Session stopped."
         if (command == Command.Undo) {
+            if (!host.inCall()) heldByCall = false
             guarded { undo() }
             return null
         }
@@ -291,6 +313,8 @@ class SkipRunner(
             return null
         }
         if (current == null) return null
+        // Choosing something once the call is over is as good as Play.
+        if (!host.inCall()) heldByCall = false
         var finished: String? = null
         guarded {
             when (command) {
@@ -329,19 +353,43 @@ class SkipRunner(
         if (current == null) return
         val paused = pausedRemaining
         if (paused == null) {
-            client.pause()
+            unlessAlready(playing = false) { client.pause() }
             pausedRemaining = (deadline - now()).coerceAtLeast(MIN_AFTER_RESUME_MS)
             pausedSince = now()
+            pausedByYou = true
             listen?.observe(false, now())
             DebugLog.i("Paused")
         } else {
-            client.resume(deviceId)
+            unlessAlready(playing = true) { client.resume(deviceId) }
             deadline = now() + paused
             pausedRemaining = null
+            pausedByYou = false
+            heldByCall = false
+            // Spotify can say yes and stay silent, as during a call. If no music follows, check.
+            soundChecksLeft = SOUND_CHECKS
+            nextSoundCheck = now() + SOUND_AFTER_RESUME_MS
             listen?.observe(true, now())
             DebugLog.i("Resumed")
         }
+        // Clears away an error from an earlier try.
+        status("")
         publishCountdown()
+    }
+
+    /**
+     * Runs [request], a pause or a play. Spotify refuses to pause what's already paused, as when a
+     * phone call has just stopped the music, and to play what's already playing. Then there's
+     * nothing left to do, so that isn't an error.
+     */
+    private suspend fun unlessAlready(playing: Boolean, request: suspend () -> Unit) {
+        try {
+            request()
+        } catch (e: SpotifyException) {
+            if (e.status != 403) throw e
+            val state = client.playback()
+            if ((state?.isPlaying ?: false) != playing) throw e
+            DebugLog.i("Spotify was already ${if (playing) "playing" else "paused"}")
+        }
     }
 
     /** Gives the song playing now more time before it's skipped. */
@@ -525,6 +573,67 @@ class SkipRunner(
     }
 
     /**
+     * Notices a phone call starting and ending. When one starts, the countdown stops at once, and
+     * from then on the session waits for Play: Spotify often starts the music again by itself after
+     * a call, and [holdMusic] pauses it when it does. A session already paused in VibeCheck stays so.
+     */
+    private fun watchForCalls(n: Long) {
+        val inCall = host.inCall()
+        if (inCall == wasInCall) return
+        wasInCall = inCall
+        if (!inCall) {
+            callEndedAt = n
+            quietAfterCall = false
+            if (heldByCall) DebugLog.i("Call ended; waiting for Play")
+            return
+        }
+        if (pausedRemaining != null && pausedByYou) return
+        DebugLog.i("Call started; pausing")
+        heldByCall = true
+        // Between songs, the next one is put on hold when it arrives (see onNewSong).
+        if (current == null || skipRequestedAt != 0L) return
+        if (pausedRemaining == null) {
+            pausedRemaining = (deadline - n).coerceAtLeast(MIN_AFTER_RESUME_MS)
+            pausedSince = n
+            listen?.observe(false, n)
+        }
+    }
+
+    /**
+     * Spotify is playing while a call has the session on hold. Around the call that's Spotify's own
+     * doing, so it's paused again. Returns false if it's someone pressing play in Spotify instead:
+     * it had been quiet since the call, and the call is a while ago.
+     */
+    private suspend fun holdMusic(n: Long): Boolean {
+        if (!wasInCall && quietAfterCall && n - callEndedAt > AFTER_CALL_MS) return false
+        DebugLog.i("Spotify is playing during or after a call; pausing it")
+        quietly { client.pause() }
+        return true
+    }
+
+    /**
+     * True if the phone's sound says Spotify was interrupted, or has carried on, and VibeCheck
+     * doesn't know yet. Spotify itself is only asked every [POLL_MS], so without this the countdown
+     * could run on for that long into a phone call.
+     *
+     * The sound is only a hint, so it never pauses anything itself. It gets a few early checks each
+     * time it changes, because Spotify can take a moment to report a pause.
+     */
+    private fun soundCheckDue(n: Long): Boolean {
+        val playing = host.musicPlaying()
+        if (playing != musicWasPlaying) {
+            musicWasPlaying = playing
+            soundChecksLeft = SOUND_CHECKS
+            nextSoundCheck = n
+        }
+        if (current == null || waitingForSong() || playing == (pausedRemaining == null)) return false
+        if (soundChecksLeft == 0 || n < nextSoundCheck) return false
+        soundChecksLeft--
+        nextSoundCheck = n + SOUND_CHECK_MS
+        return true
+    }
+
+    /**
      * Buzzes once when the countdown drops to [NUDGE_MS]. Adding time makes it due again. A song that
      * starts with no more than that gets no nudge, because it would only mark the start of the song.
      */
@@ -540,10 +649,12 @@ class SkipRunner(
     }
 
     private suspend fun tick(): String? {
-        nudgeIfDue()
         val n = now()
+        watchForCalls(n)
+        nudgeIfDue()
         val due = isCountingDown() && n >= deadline
-        if (due || n - lastPoll >= pollInterval()) {
+        val interrupted = soundCheckDue(n)
+        if (due || interrupted || n - lastPoll >= pollInterval()) {
             try {
                 val state = client.playback()
                 lastPoll = now()
@@ -735,14 +846,28 @@ class SkipRunner(
         listen?.observe(state.isPlaying, n)
         noteSongEnd(state, n)
 
+        if (heldByCall) {
+            if (!state.isPlaying) {
+                if (!wasInCall) quietAfterCall = true
+            } else if (holdMusic(n)) {
+                return null
+            } else {
+                heldByCall = false
+            }
+        }
+
         // Pause the countdown while Spotify is paused.
         val paused = pausedRemaining
         if (!state.isPlaying && paused == null) {
             pausedRemaining = (deadline - n).coerceAtLeast(MIN_AFTER_RESUME_MS)
             pausedSince = n
+            pausedByYou = false
+            DebugLog.i("Spotify paused without VibeCheck")
         } else if (state.isPlaying && paused != null) {
             deadline = n + paused
             pausedRemaining = null
+            pausedByYou = false
+            DebugLog.i("Spotify carried on without VibeCheck")
         }
         if (pausedRemaining != null && n - pausedSince > MAX_PAUSE_MS) {
             return "Spotify was paused for 30 minutes, so VibeCheck stopped."
@@ -787,7 +912,12 @@ class SkipRunner(
 
         val n = now()
         deadline = n + listenMs
-        if (state.isPlaying) {
+        pausedByYou = false
+        if (heldByCall) {
+            pausedRemaining = listenMs
+            pausedSince = n
+            if (state.isPlaying) holdMusic(n)
+        } else if (state.isPlaying) {
             pausedRemaining = null
         } else {
             pausedRemaining = listenMs
@@ -854,6 +984,13 @@ class SkipRunner(
         const val BATCH_SIZE = 50
         const val POLL_MS = 10_000L
         const val PAUSED_POLL_MS = 5_000L
+        /** How many early checks a change in the phone's sound gets, and how far apart. */
+        const val SOUND_CHECKS = 3
+        const val SOUND_CHECK_MS = 900L
+        /** How long Spotify gets to start making sound after Play. */
+        const val SOUND_AFTER_RESUME_MS = 1_500L
+        /** How long after a call Spotify starting up is taken as its own doing, not yours. */
+        const val AFTER_CALL_MS = 10_000L
         /** A song that should have ended is checked on this soon after, and no more often than [MIN_POLL_MS]. */
         const val AFTER_END_MS = 500L
         const val MIN_POLL_MS = 1_000L
