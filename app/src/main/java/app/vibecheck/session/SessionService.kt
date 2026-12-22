@@ -174,7 +174,7 @@ class SessionService : Service() {
         if (Session.runner !== runner) return
         DebugLog.i("Session ended: $message")
         Session.runner = null
-        Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message) }
+        Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message, recent = emptyList()) }
         if (!TidyQueue.busy) return shutDown()
 
         // The last songs' playlist changes are still on their way to Spotify. Android may close

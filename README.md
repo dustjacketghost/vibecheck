@@ -10,6 +10,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Every page while you listen:** the menu at the top of the listening page opens Home, History, Stats and Settings without stopping the music. The song playing now stays in a bar at the bottom, with its countdown, Skip and Keep. Tap the bar to go back to the song.
 - **Keep history:** in Settings, on the App tab, limit History by age, number of songs or size (1, 5 or 20 MB). The oldest songs drop off first, and it asks before removing any when you pick a new limit. Nothing changes in Spotify.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
+- **Take back an earlier song:** hold **Undo** on the listening page to see your last five keeps and skips, and tap **Undo** beside the one you want. That song goes back to how it was, and the music keeps playing where it is. A plain tap on Undo works as before.
 - **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. The home screen shows how many are done and how many are left, and **Start over** lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
 - **Keep** stops the countdown so the song plays through.
 - **Skip now** moves on right away.

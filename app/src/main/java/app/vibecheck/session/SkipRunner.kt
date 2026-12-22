@@ -60,6 +60,8 @@ class SkipRunner(
     private var deviceId = ""
 
     private var lastDecision: Decision? = null
+    /** The last few keeps and skips that haven't been taken back, oldest first, for Undo's list. */
+    private val recent = ArrayDeque<Decision>()
     private val decided = mutableSetOf<Int>()
 
     private var kept = false
@@ -257,6 +259,10 @@ class SkipRunner(
             guarded { undo() }
             return null
         }
+        if (command is Command.UndoOne) {
+            guarded { undoOne(command.time) }
+            return null
+        }
         if (command is Command.ChangeListen) {
             changeListen(command.seconds * 1000L)
             return null
@@ -294,7 +300,7 @@ class SkipRunner(
                     finished = skip()
                 }
                 Command.SkipNow -> finished = skip()
-                Command.Undo, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
+                Command.Undo, is Command.UndoOne, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
                 Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
             }
             Unit
@@ -416,14 +422,19 @@ class SkipRunner(
             listen = tracker,
         )
         lastDecision = d
+        recent.addLast(d)
+        if (recent.size > RECENT_CHOICES) recent.removeFirst()
         Session.update {
             it.copy(
                 lastAction = null,
                 undoLabel = undoLabel(kept, entry),
+                recent = recentChoices(),
             )
         }
         TidyQueue.add { tidier.tidy(d) }
     }
+
+    private fun recentChoices() = recent.reversed().map { RecentChoice(it.time, it.entry.track, it.kept) }
 
     private fun undoLabel(kept: Boolean, entry: PlaylistEntry) = "Undo ${if (kept) "keep" else "skip"}: ${entry.track.name}"
 
@@ -432,21 +443,45 @@ class SkipRunner(
         if (command.time < sessionId) return
         val change = if (command.kept) 1 else -1
         Session.update { it.copy(keptCount = (it.keptCount + change).coerceAtLeast(0)) }
-        val d = lastDecision?.takeIf { it.time == command.time } ?: return
+        val d = recent.firstOrNull { it.time == command.time } ?: return
         d.kept = command.kept
         d.addedTo = command.addedTo
-        Session.update { it.copy(undoLabel = undoLabel(d.kept, d.entry)) }
+        Session.update {
+            it.copy(
+                undoLabel = if (d === lastDecision) undoLabel(d.kept, d.entry) else it.undoLabel,
+                recent = recentChoices(),
+            )
+        }
     }
 
     /** Takes back the last keep or skip: plays the song again and puts it back where it was. */
     private suspend fun undo() {
-        val d = lastDecision ?: return
-        lastDecision = null
+        takeBack(lastDecision ?: return, playAgain = true)
+    }
+
+    /**
+     * Takes back one of the last few keeps or skips, picked from Undo's list: the song goes back
+     * where it was, like [undo], but the music stays where it is. Only the song on the card now
+     * (one that was kept and is still playing) starts again, as it does after a tap on Undo.
+     */
+    private suspend fun undoOne(time: Long) {
+        val d = recent.firstOrNull { it.time == time } ?: return
+        takeBack(d, playAgain = d.index == index)
+    }
+
+    private suspend fun takeBack(d: Decision, playAgain: Boolean) {
+        recent.remove(d)
+        if (d === lastDecision) lastDecision = null
         d.undone = true
-        decided -= d.index
+        // A song that isn't played again stays one the session has been through: Spotify jumping
+        // back to it at the end of a batch still means the batch is over.
+        if (playAgain) decided -= d.index
+        val choice = if (d.kept) "keep" else "skip"
+        if (!playAgain) DebugLog.i("Song ${d.index + 1}: $choice taken back from Undo's list")
         Session.update {
             it.copy(
-                undoLabel = null,
+                undoLabel = if (lastDecision == null) null else it.undoLabel,
+                recent = recentChoices(),
                 lastAction = null,
                 keptCount = if (d.kept) (it.keptCount - 1).coerceAtLeast(0) else it.keptCount,
             )
@@ -457,6 +492,7 @@ class SkipRunner(
         }
         // Waits its turn behind the clean-up it takes back.
         TidyQueue.add { tidier.reverse(d) }
+        if (!playAgain) return
         status("Playing ${d.entry.track.name} again")
         playFrom(d.index)
     }
@@ -812,6 +848,8 @@ class SkipRunner(
     }
 
     private companion object {
+        /** How many keeps and skips Undo's list reaches back. */
+        const val RECENT_CHOICES = 5
         /** How many songs Spotify gets at once. Spotify doesn't publish a limit, so this stays modest. */
         const val BATCH_SIZE = 50
         const val POLL_MS = 10_000L
