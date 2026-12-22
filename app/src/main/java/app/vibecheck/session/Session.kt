@@ -82,7 +82,10 @@ data class SessionUi(
     val lastAction: String? = null,
     /** Shown on the Undo button. Null when there's nothing to undo. */
     val undoLabel: String? = null,
-    /** The last few keeps and skips, newest first, for the list behind a long press on Undo. */
+    /**
+     * The last few keeps and skips, newest first, for the list behind a long press on Undo. It
+     * shows the first five; the rest move up as those are taken back.
+     */
     val recent: List<RecentChoice> = emptyList(),
     /** Shown once on the home screen after a session ends. */
     val finishedMessage: String? = null,

@@ -260,7 +260,8 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                 )
-                ui.recent.forEach { choice ->
+                // The newest five. An older one moves up when one of them is taken back.
+                ui.recent.take(5).forEach { choice ->
                     RecentChoiceRow(choice) {
                         vm.vibrate(Haptic.UNDO)
                         Session.send(Command.UndoOne(choice.time))

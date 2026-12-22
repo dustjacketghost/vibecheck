@@ -428,18 +428,18 @@ class SessionTest {
         stop(runner, result)
     }
 
-    @Test fun theListReachesBackFiveSongs() = runBlocking {
-        spotify.playlists["src"] = "abcdefgh".map { song(it.toString()) }.toMutableList()
+    @Test fun theListRemembersTheLastTenSongs() = runBlocking {
+        spotify.playlists["src"] = "abcdefghijklm".map { song(it.toString()) }.toMutableList()
         val (runner, result) = start(null)
-        for (name in "abcdefg") {
+        for (name in "abcdefghijkl") {
             playing(name.toString()); runner.send(Command.SkipNow)
         }
-        playing("h")
-        assertEquals("gfedc".map { song(it.toString()) to false }, recent())
-        // A song that has dropped off the list can't be taken back by an old tap.
+        playing("m")
+        assertEquals("lkjihgfedc".map { song(it.toString()) to false }, recent())
+        // A tap meant for a song that has dropped off the list does nothing.
         runner.send(Command.UndoOne(0))
         cleanUpDone()
-        assertEquals(5, recent().size)
+        assertEquals(10, recent().size)
         stop(runner, result)
     }
 

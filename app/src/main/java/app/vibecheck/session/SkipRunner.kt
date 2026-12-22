@@ -848,8 +848,8 @@ class SkipRunner(
     }
 
     private companion object {
-        /** How many keeps and skips Undo's list reaches back. */
-        const val RECENT_CHOICES = 5
+        /** How many keeps and skips Undo's list remembers. It shows the newest five of them. */
+        const val RECENT_CHOICES = 10
         /** How many songs Spotify gets at once. Spotify doesn't publish a limit, so this stays modest. */
         const val BATCH_SIZE = 50
         const val POLL_MS = 10_000L
