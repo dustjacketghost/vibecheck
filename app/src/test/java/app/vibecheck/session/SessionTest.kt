@@ -1,6 +1,7 @@
 package app.vibecheck.session
 
 import app.vibecheck.spotify.Playlist
+import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -288,6 +289,77 @@ class SessionTest {
         assertEquals(listOf(song("a") to 0, song("b") to 1, song("c") to 2), savedPlaces("src"))
         assertEquals(spotify.version("src"), saved("src").snapshot)
         assertEquals(3, saved("src").total)
+    }
+
+    // ---------- Spotify plays another copy, or another song ----------
+
+    @Test fun anotherCopyWithADifferentTitleIsRecognizedStraightAway() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.swaps[song("b")] = Track("b2", song("b2"), "Song b - Remastered 2011", "Artist, Guest", 231_000)
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b")
+        assertEquals(1, spotify.calls.count { it == "playTracks" }, "nothing had to be asked for again")
+        // Clean-up works on the playlist's own copy.
+        runner.send(Command.SkipNow); playing("c"); cleanUpDone()
+        assertEquals(listOf(song("c")), songs("src"))
+        // Undo goes back to it.
+        runner.send(Command.Undo); playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("c")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun aCopyThatLooksNothingAlikeIsAcceptedOnceSpotifyWasAskedForThatSong() = runBlocking {
+        spotify.realProgress = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.swaps[song("b")] = Track("zz", song("zz"), "Other title", "Someone else", 90_000)
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b")
+        assertEquals(2, spotify.calls.count { it == "playTracks" }, "asked for the song once more")
+        runner.send(Command.SkipNow); playing("c"); cleanUpDone()
+        assertEquals(listOf(song("c")), songs("src"))
+        assertFalse(result.isCompleted)
+        stop(runner, result)
+    }
+
+    @Test fun theFirstSongCanBeAnotherCopyToo() = runBlocking {
+        spotify.realProgress = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.swaps[song("a")] = Track("zz", song("zz"), "Other title", "Someone else", 90_000)
+        val (runner, result) = start(null)
+        playing("a")
+        stop(runner, result)
+    }
+
+    @Test fun aSongFromUpNextIsntMistakenForTheNextSong() = runBlocking {
+        spotify.realProgress = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.upNext += Track("zz", song("zz"), "Other title", "Someone else", 90_000)
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        delay(1_500)
+        assertTrue(Session.ui.value.starting, "the stranger isn't shown as song b")
+        playing("b"); cleanUpDone()
+        assertEquals(2, spotify.calls.count { it == "playTracks" })
+        assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
+        stop(runner, result)
+    }
+
+    @Test fun aSongThatKeepsPlayingWhenSpotifyIgnoresARequestIsntAccepted() = runBlocking {
+        spotify.realProgress = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        spotify.upNext += Track("zz", song("zz"), "Other title", "Someone else", 90_000)
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        spotify.ignorePlays = 1
+        runner.send(Command.SkipNow)
+        eventually("the first request to be ignored") { spotify.calls.count { it == "playTracks" } == 2 }
+        delay(5_000)
+        assertTrue(Session.ui.value.starting, "the stranger isn't shown as song b")
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
+        stop(runner, result)
     }
 
     // ---------- Timing ----------
