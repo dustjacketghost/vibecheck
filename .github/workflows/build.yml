@@ -111,7 +111,8 @@ jobs:
           name: VibeCheck
           path: VibeCheck-*.apk
 
-  # Opens the app that was just built on a pretend phone and checks its first screen shows.
+  # Opens the app that was just built on a pretend phone and checks its first screen shows, then
+  # connects to it the way Android Auto does (app/src/androidTest).
   # Runs on pull requests, so a build that would close on opening is caught before it is merged.
   launch:
     name: launch check
@@ -124,6 +125,28 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: VibeCheck
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: external
+
+      - name: Get the saved downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-downloads-${{ runner.os }}-launch
+          restore-keys: gradle-downloads-${{ runner.os }}-
+
+      # Built before the pretend phone starts, so the two don't compete for the computer.
+      - name: Build the car test
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
 
       # Lets the pretend phone run at a usable speed on GitHub's computers.
       - name: Let the emulator use hardware speed-up
@@ -139,7 +162,11 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: sh .github/scripts/launch-check.sh VibeCheck-*.apk
+          # The car test's build of the app is signed differently, so the first one goes before it.
+          script: |
+            sh .github/scripts/launch-check.sh VibeCheck-*.apk
+            adb uninstall app.vibecheck
+            ./gradlew connectedDebugAndroidTest
 
   # Every signed build of main becomes a release. The app's updater reads the newest one.
   # Builds without the signing key are never released, because they couldn't install over the app.
