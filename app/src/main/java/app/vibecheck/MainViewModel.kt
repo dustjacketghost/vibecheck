@@ -14,15 +14,20 @@ import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SavedPlaylists
+import app.vibecheck.session.CarService
 import app.vibecheck.session.Command
 import app.vibecheck.session.Haptic
 import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.Haptics
+import app.vibecheck.session.ListenPlan
 import app.vibecheck.session.PlaylistLoader
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SortOrder
+import app.vibecheck.session.canBeEditedBy
+import app.vibecheck.session.keepersNamed
+import app.vibecheck.session.planListen
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
@@ -96,7 +101,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val editablePlaylists: List<Playlist>
         get() = playlists.filter { canEdit(it) }
 
-    fun canEdit(playlist: Playlist) = playlist.ownerId == myUserId || playlist.collaborative
+    fun canEdit(playlist: Playlist) = playlist.canBeEditedBy(myUserId)
 
     var sortOrder by mutableStateOf(SortOrder.fromName(prefs.sortOrder))
         private set
@@ -125,6 +130,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reloadSongs = false
         refreshHeardCount()
         VibeCheckWidget.refreshIdle(getApplication<Application>())
+        CarService.refresh()
     }
 
     /**
@@ -171,9 +177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Where kept songs go when cleaning up, if it still exists. */
     val keepers: Playlist?
-        get() = keepersId?.let { id ->
-            if (id == Playlist.LIKED_SONGS_ID) Playlist.LikedSongs else playlists.firstOrNull { it.id == id }
-        }
+        get() = playlists.keepersNamed(keepersId)
 
     /**
      * Where kept songs go while listening to [playlist]. Null if nothing is picked, or if the pick
@@ -194,24 +198,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Load the default playlist's songs from Spotify next time, even if a saved copy looks current. */
     var reloadSongs by mutableStateOf(false)
 
-    /**
-     * What the Listen button starts, or a reason it can't start yet.
-     * Clean-up only applies to playlists you can edit.
-     */
+    /** What the Listen button starts, or a reason it can't start yet. */
     fun listenConfig(): Result<SessionConfig> {
-        val playlist = defaultPlaylist
-            ?: return Result.failure(IllegalStateException(if (loading) "Still loading your playlists…" else "Pick a playlist in Settings first."))
-        val cleaning = cleanUp && canEdit(playlist)
-        val target = if (cleaning) keepersFor(playlist) else null
-        if (cleaning && target == null) {
-            val problem = if (keepers == null) {
-                "Pick where kept songs go in Settings first."
-            } else {
-                "Kept songs can't move to the playlist you're listening to. Pick another place for them in Settings."
-            }
-            return Result.failure(IllegalStateException(problem))
+        if (defaultPlaylist == null && loading) return Result.failure(IllegalStateException("Still loading your playlists…"))
+        val plan = planListen(playlists, myUserId, defaultPlaylistId, cleanUp, keepersId, sortOrder, reloadSongs)
+        return when (plan) {
+            is ListenPlan.Ready -> Result.success(plan.config)
+            is ListenPlan.NotYet -> Result.failure(IllegalStateException(plan.problem.message))
         }
-        return Result.success(SessionConfig(playlist, sortOrder, target, reloadSongs))
     }
 
     fun startSession(context: Context, config: SessionConfig) {
@@ -296,6 +290,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         historyPage.settingsRestored()
         stats.settingsRestored()
         VibeCheckWidget.refreshIdle(getApplication<Application>())
+        CarService.refresh()
     }
 
     /** True when the songs of [playlist] are saved on the phone from an earlier session. */
@@ -316,6 +311,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         myUserId = null
         playlistsLoadedAt = 0L
         savedPlaylists.clear()
+        CarService.refresh()
     }
 
     private var refreshingPlaylists = false
@@ -338,6 +334,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 playlists = loaded
                 playlistsLoadedAt = now
                 withContext(Dispatchers.IO) { savedPlaylists.save(userId, loaded, now) }
+                CarService.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NotLoggedInException) {

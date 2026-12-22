@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picture on the car's Listen button: the play icon (coolicons:play-fill, MIT license) on the brand fade. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0,0h48v48h-48z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="48"
+                android:endY="48">
+                <item android:offset="0" android:color="#FF1EC460" />
+                <item android:offset="0.5" android:color="#FF4B829C" />
+                <item android:offset="1" android:color="#FF8A2EE5" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M19.543 9.428a2.998 2.998 0 0 1 0 5.144l-10 6A2.998 2.998 0 0 1 5 18V6a3 3 0 0 1 4.543-2.572Z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

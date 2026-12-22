@@ -48,6 +48,8 @@ class SessionService : Service() {
     private var wakeLockJob: Job? = null
     /** True from the end of a session until its last playlist changes are done. */
     private var finishing = false
+    /** True once Stop is pressed, so a car doesn't show the end of the session as a problem. */
+    private var stopPressed = false
     private lateinit var mediaCard: MediaCard
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -63,7 +65,7 @@ class SessionService : Service() {
                 description = "Shows the countdown with Keep, Pause and Skip buttons"
             }
         )
-        mediaCard = MediaCard(this, scope, openAppIntent())
+        mediaCard = MediaCard.get(this)
         scope.launch {
             Session.ui
                 .map {
@@ -80,7 +82,7 @@ class SessionService : Service() {
     /** Brings the notification, the media card and the widget up to date. */
     private fun refresh() {
         val ui = Session.ui.value
-        mediaCard.update(ui, onArtLoaded = ::refresh)
+        if (ui.running) mediaCard.update(ui, onArtLoaded = ::refresh)
         if (ui.running && !finishing) {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(ui))
         }
@@ -109,6 +111,7 @@ class SessionService : Service() {
         val playlist = config.playlist
         runJob?.cancel()
         finishing = false
+        stopPressed = false
         mediaCard.session.isActive = true
         val prefs = Prefs(this)
         Session.update {
@@ -142,6 +145,7 @@ class SessionService : Service() {
             return
         }
         DebugLog.i("Stop pressed")
+        stopPressed = true
         if (runner.startedPlayback) {
             // Stop means stop the music too. Runs outside the service's own scope, so it still
             // finishes after the service shuts down, and a busy session can't hold it up.
@@ -175,14 +179,14 @@ class SessionService : Service() {
         DebugLog.i("Session ended: $message")
         Session.runner = null
         Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message, recent = emptyList()) }
+        // The song's card and its buttons go away now.
+        mediaCard.ended(problem = message.takeUnless { stopPressed })
         if (!TidyQueue.busy) return shutDown()
 
         // The last songs' playlist changes are still on their way to Spotify. Android may close
         // an app that has nothing showing, so the notification stays until they're done.
         DebugLog.i("Waiting for the last clean-up before closing")
         finishing = true
-        // The song's card and its buttons go away now. Only the plain notification stays.
-        mediaCard.session.isActive = false
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, finishingNotification())
         scope.launch {
             TidyQueue.waitUntilDone(FINISH_CLEAN_UP_MS)
@@ -203,7 +207,7 @@ class SessionService : Service() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText("Finishing the last playlist changes…")
-            .setContentIntent(openAppIntent())
+            .setContentIntent(openAppIntent(this))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -214,8 +218,10 @@ class SessionService : Service() {
         scope.cancel()
         releaseWakeLock()
         Session.runner = null
-        Session.update { if (it.running) it.copy(running = false, secondsLeft = null) else it }
-        mediaCard.release()
+        if (Session.ui.value.running) {
+            Session.update { it.copy(running = false, secondsLeft = null) }
+            mediaCard.ended(problem = null)
+        }
         // Back to the Listen button.
         VibeCheckWidget.show(this, Session.ui.value, art = null)
         super.onDestroy()
@@ -239,7 +245,7 @@ class SessionService : Service() {
             .setContentTitle(title)
             .setContentText(text)
             .setLargeIcon(mediaCard.art)
-            .setContentIntent(openAppIntent())
+            .setContentIntent(openAppIntent(this))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -268,12 +274,6 @@ class SessionService : Service() {
         )
         return builder.build()
     }
-
-    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
-        this, 0,
-        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
 
     private fun acquireWakeLock() {
         // Keeps the countdown ticking while the screen is off. Released when the session ends.
@@ -322,6 +322,14 @@ class SessionService : Service() {
                 Intent(context, SessionService::class.java).setAction(action),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+
+        /** Opens VibeCheck, for a tap on the notification or the media card. */
+        fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+
         fun start(context: Context, config: SessionConfig) {
             Session.pending = config
             val intent = Intent(context, SessionService::class.java).setAction(ACTION_START)

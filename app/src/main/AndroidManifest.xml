@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -13,6 +14,8 @@
     <queries>
         <!-- So VibeCheck can open the Spotify app if it isn't running yet -->
         <package android:name="com.spotify.music" />
+        <!-- So VibeCheck can check that it's really Android Auto asking to show it in the car -->
+        <package android:name="com.google.android.projection.gearhead" />
         <!-- So the Spotify login page can open in a browser tab -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -30,7 +33,16 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.VibeCheck">
+        android:theme="@style/Theme.VibeCheck"
+        tools:ignore="MissingIntentFilterForMediaSearch">
+
+        <!-- Android Auto. VibeCheck doesn't take voice searches: Listen only plays the playlist picked in Settings. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.TintableAttributionIcon"
+            android:resource="@drawable/ic_notification" />
 
         <activity
             android:name=".MainActivity"
@@ -68,6 +80,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Times the user's Spotify playback and skips songs after a set number of seconds" />
+        </service>
+
+        <!-- Shows VibeCheck in Android Auto. It has to be open to other apps for that, so it checks who's asking. -->
+        <service
+            android:name=".session.CarService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
         </service>
         <receiver
             android:name=".update.InstallReceiver"
