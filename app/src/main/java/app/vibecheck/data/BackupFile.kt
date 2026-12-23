@@ -158,6 +158,7 @@ object BackupFile {
         .putOpt("keepersId", keepersId)
         .putOpt("explicit", explicit)
         .putOpt("keepAdded", keepAdded)
+        .putOpt("alsoKeptIn", alsoKeptIn)
 
     private fun historyItem(o: JSONObject) = HistoryItem(
         time = o.getLong("time"),
@@ -175,6 +176,7 @@ object BackupFile {
         keepersId = o.text("keepersId"),
         explicit = o.switch("explicit"),
         keepAdded = o.switch("keepAdded"),
+        alsoKeptIn = o.text("alsoKeptIn"),
     )
 
     private fun Listen.toJson() = JSONObject()

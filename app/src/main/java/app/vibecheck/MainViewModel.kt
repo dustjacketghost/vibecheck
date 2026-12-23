@@ -192,6 +192,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         DebugLog.i("Kept songs will go to ${if (playlist.isLikedSongs) "Liked Songs" else "a playlist"}")
     }
 
+    /** Whether holding Keep opens the list of playlists to keep a song in. */
+    var holdKeep by mutableStateOf(prefs.holdKeep)
+        private set
+
+    fun updateHoldKeep(on: Boolean) {
+        holdKeep = on
+        prefs.holdKeep = on
+    }
+
+    /** The playlists last picked from that list, newest first, and when. */
+    var keptInLately by mutableStateOf(prefs.keptInLately)
+        private set
+
+    /** Keeps the song at [position] in [places] instead of the usual place, and moves on to the next one. */
+    fun keepIn(position: Int, places: List<Playlist>) {
+        Session.send(Command.KeepIn(position, places))
+        val now = System.currentTimeMillis()
+        val picked = places.map { it.id to now }
+        keptInLately = (picked + keptInLately.filter { (id, _) -> places.none { it.id == id } }).take(KEPT_IN_LATELY)
+        prefs.keptInLately = keptInLately
+    }
+
     /** Set when the widget's Listen button opened the app. The home screen starts listening once playlists load. */
     var listenRequested by mutableStateOf(false)
 
@@ -284,6 +306,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         defaultPlaylistName = prefs.defaultPlaylistName
         cleanUp = prefs.cleanUp
         keepersId = prefs.keepersId
+        holdKeep = prefs.holdKeep
+        keptInLately = prefs.keptInLately
         reloadSongs = false
         DebugLog.i("Clean-up is ${if (cleanUp) "on" else "off"} after restoring a backup")
         refreshHeardCount()
@@ -416,3 +440,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
 /** What a Spotify song link starts with, before its id. */
 
+
+/** How many of the playlists last picked for a song are remembered, to show first the next time. */
+private const val KEPT_IN_LATELY = 5

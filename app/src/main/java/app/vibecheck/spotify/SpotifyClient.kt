@@ -122,6 +122,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
                     ownerName = owner?.str("display_name").orEmpty(),
                     collaborative = p.optBoolean("collaborative"),
                     trackCount = count,
+                    imageUrl = smallCover(p.optJSONArray("images")),
                 )
             }
             next = page.str("next")
@@ -210,6 +211,13 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
     }
 
     private fun snapshotOf(text: String?): String? = runCatching { JSONObject(text.orEmpty()).str("snapshot_id") }.getOrNull()
+
+    /** The smallest cover that's still sharp in a list. Spotify doesn't give the size of every cover. */
+    private fun smallCover(images: JSONArray?): String? {
+        val all = (0 until (images?.length() ?: 0)).mapNotNull { images?.optJSONObject(it) }
+        val best = all.filter { it.optInt("width") >= 150 }.minByOrNull { it.optInt("width") } ?: all.firstOrNull()
+        return best?.str("url")
+    }
 
     /** Creates a private playlist for the current user. */
     suspend fun createPlaylist(name: String, ownerId: String): Playlist {

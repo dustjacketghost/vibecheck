@@ -76,9 +76,9 @@ data class SessionUi(
     val position: Int = 0,
     val total: Int = 0,
     val keptCount: Int = 0,
-    /** Name of the playlist kept songs move to, when clean-up is on. */
-    val keepersName: String? = null,
-    /** What happened to the last song, like "Moved to Keepers". */
+    /** The playlist kept songs move to, when clean-up is on. */
+    val keepers: Playlist? = null,
+    /** What happened to the last song, when there's something to say about it. */
     val lastAction: String? = null,
     /** Shown on the Undo button. Null when there's nothing to undo. */
     val undoLabel: String? = null,
@@ -113,11 +113,20 @@ sealed interface Command {
     /** True for commands about the song playing now. */
     val needsSong: Boolean
         get() = when (this) {
-            Keep, SkipNow, TogglePause, is AddTime -> true
+            Keep, is KeepIn, SkipNow, TogglePause, is AddTime -> true
+            is Choosing -> on
             Undo, is UndoOne, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
         }
 
     data object Keep : Command
+    /**
+     * Keeps the song in [places], ticked in the list behind a long press on Keep, instead of the
+     * usual place. [position] is the song's [SessionUi.position], so a song that has since taken
+     * its place isn't kept by mistake.
+     */
+    data class KeepIn(val position: Int, val places: List<Playlist>) : Command
+    /** That list was opened or closed. The countdown waits while it's open, and the music plays on. */
+    data class Choosing(val on: Boolean) : Command
     data object SkipNow : Command
     data object Undo : Command
     /**
@@ -140,10 +149,10 @@ sealed interface Command {
      */
     class PutBack(val item: HistoryItem, val done: CompletableDeferred<Boolean>) : Command
     /**
-     * A song from this session was kept or unkept in History. [addedTo] is the id of the playlist
-     * (or Liked Songs) it was added to, if any, so Undo can take it out again.
+     * A song from this session was kept or unkept in History. [addedTo] has the ids of the playlists
+     * (or Liked Songs) it was added to, so Undo can take it out again.
      */
-    data class HistoryKept(val time: Long, val kept: Boolean, val addedTo: String?) : Command
+    data class HistoryKept(val time: Long, val kept: Boolean, val addedTo: List<String>) : Command
 }
 
 /** Shared between the screen, the notification buttons and the background service. */

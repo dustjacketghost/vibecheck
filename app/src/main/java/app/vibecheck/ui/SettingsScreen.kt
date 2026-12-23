@@ -203,13 +203,13 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
 
 /** A small square with the brand fade and headphones, standing in for playlist art. */
 @Composable
-private fun PlaylistThumb() {
+internal fun PlaylistThumb(icon: androidx.compose.ui.graphics.vector.ImageVector = Lucide.Headphones) {
     val accent = LocalAccent.current
     Box(
         Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(accent.gradient),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Lucide.Headphones, contentDescription = null, tint = accent.onGradient, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = accent.onGradient, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -231,7 +231,7 @@ private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
         if (listening) {
             item {
                 Text(
-                    "Changes here start with your next session. The one playing now keeps its playlist, order and clean-up.",
+                    "Changes here start with your next session. The one playing now keeps its playlist, order and clean-up. Only Hold Keep changes right away.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -404,6 +404,14 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
             }
             if (creating) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
+
+        // Works with clean-up on or off, and right away, so also for the song playing now.
+        SwitchRow(
+            "Hold Keep for other playlists",
+            "A tap on Keep works as usual. Holding it opens your playlists, so you can tick where that one song goes.",
+            vm.holdKeep,
+            vm::updateHoldKeep,
+        )
     }
 }
 

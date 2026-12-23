@@ -74,6 +74,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.HistoryItem
+import app.vibecheck.data.inWords
+import app.vibecheck.data.keptPlaces
 import app.vibecheck.data.SongHistory
 import app.vibecheck.session.SessionUi
 import coil3.compose.AsyncImage
@@ -613,8 +615,8 @@ private fun HistoryRow(
             }
             when {
                 !item.kept -> ActionIcon(Lucide.KeepAfterAll, "Keep ${item.trackName} after all", colors.primary, !busy, onKeep)
-                item.keepersName != null ->
-                    ActionIcon(Lucide.UndoKeep, "Take ${item.trackName} out of ${item.keepersName}", colors.secondary, !busy, onUndoKeep)
+                item.keptPlaces.isNotEmpty() ->
+                    ActionIcon(Lucide.UndoKeep, "Take ${item.trackName} out of ${item.keptIn()}", colors.secondary, !busy, onUndoKeep)
             }
         }
     }
@@ -663,10 +665,13 @@ private fun Cover(item: HistoryItem, enabled: Boolean, onPlay: (() -> Unit)?) {
     }
 }
 
+/** Where the song was kept, like "Keepers and Road Trip". */
+private fun HistoryItem.keptIn(): String = keptPlaces.map { it.name }.inWords()
+
 private fun describe(item: HistoryItem): String = when {
     item.restored -> "Put back"
-    item.kept && item.removed -> "Kept, moved to ${item.keepersName ?: "your keepers"}"
-    item.kept && item.keepersName != null -> "Kept, added to ${item.keepersName}"
+    item.kept && item.removed -> "Kept, moved to ${item.keptIn().ifEmpty { "your keepers" }}"
+    item.kept && item.keptPlaces.isNotEmpty() -> "Kept, added to ${item.keptIn()}"
     item.kept -> "Kept"
     item.removed -> "Skipped, removed"
     else -> "Skipped"

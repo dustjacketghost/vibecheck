@@ -19,6 +19,7 @@ class BackupFileTest {
         time = 1_700_000_050_000, trackUri = "spotify:track:b", trackName = "No Refunds", artists = "DJ Sable",
         imageUrl = null, sourceId = "src", sourceName = "To Listen", kept = true, keepersName = "Keepers",
         removed = false, position = null, keepersId = "keep", explicit = null, keepAdded = true,
+        alsoKeptIn = """[{"id":"gym","name":"Gym","added":false}]""",
     )
     private val heardInFull = Listen(
         id = 7, startedAt = 1_700_000_000_000, endedAt = 1_700_000_020_000, sessionId = 1_699_999_999_000, trackUri = "spotify:track:a",

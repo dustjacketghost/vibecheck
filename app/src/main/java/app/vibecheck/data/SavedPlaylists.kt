@@ -35,9 +35,11 @@ class SavedPlaylists(context: Context) {
                         ownerName = o.optString("ownerName"),
                         collaborative = o.optBoolean("collaborative"),
                         trackCount = o.optInt("trackCount"),
+                        imageUrl = o.optString("image").ifEmpty { null },
                     )
                 },
-                savedAt = json.optLong("savedAt"),
+                // A list from before version 0.2.38 has no covers, so it counts as old and is refreshed soon.
+                savedAt = if (json.optBoolean("covers")) json.optLong("savedAt") else 0L,
             )
         } catch (e: Exception) {
             DebugLog.e("The saved list of playlists couldn't be read; loading it from Spotify", e)
@@ -52,6 +54,7 @@ class SavedPlaylists(context: Context) {
                 .put("format", FORMAT)
                 .put("userId", userId)
                 .put("savedAt", savedAt)
+                .put("covers", true)
                 .put("playlists", JSONArray().apply {
                     playlists.forEach { p ->
                         put(
@@ -63,6 +66,7 @@ class SavedPlaylists(context: Context) {
                                 .put("ownerName", p.ownerName)
                                 .put("collaborative", p.collaborative)
                                 .put("trackCount", p.trackCount)
+                                .putOpt("image", p.imageUrl)
                         )
                     }
                 })

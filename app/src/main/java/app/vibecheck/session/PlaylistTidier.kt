@@ -2,6 +2,9 @@ package app.vibecheck.session
 
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HistoryItem
+import app.vibecheck.data.KeptPlace
+import app.vibecheck.data.inWords
+import app.vibecheck.data.withKeptPlaces
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
@@ -20,22 +23,27 @@ internal class Decision(
     val explicit: Boolean?,
     /** The song's Stats record, so Undo can mark it. */
     val listen: ListenTracker?,
+    /** Where a kept song goes. Empty for a skip, and for a plain keep with clean-up off. */
+    val places: List<Playlist> = emptyList(),
+    /** True if [places] were picked for this song, instead of being the usual place. */
+    val picked: Boolean = false,
 ) {
     /** Set by Undo, so clean-up that hasn't happened yet doesn't. */
     var undone = false
-    /** The id of the playlist (or Liked Songs) this keep added the song to. Null if it added nothing. */
-    var addedTo: String? = null
+    /** The ids of the playlists (or Liked Songs) this keep added the song to. Not the ones it was in already. */
+    var addedTo: List<String> = emptyList()
     var removedFromPlaylist = false
 }
 
 /**
  * The clean-up side of a session: saves each keep or skip to History and, when [keepers] is set,
- * takes skipped songs out of [playlist] and moves kept ones to [keepers]. It also takes all of
+ * takes skipped songs out of [playlist] and moves kept ones to [keepers]. A song kept in places
+ * picked for it goes there instead, and with clean-up off it's only added. It also takes all of
  * that back for Undo, and keeps the copy of the playlist saved on the phone in step.
  *
  * Changes to a playlist can't be undone in Spotify, so this is the part of VibeCheck with the
  * most care in it: a song is saved to History before it's touched, a kept song only leaves the
- * playlist once it's safely in the other one, and nothing is ever added twice.
+ * playlist once it's safely everywhere it should go, and nothing is ever added twice.
  *
  * [tidy], [reverse] and [putBack] run one at a time, in [TidyQueue].
  */
@@ -52,8 +60,8 @@ internal class PlaylistTidier(
     /** Every song as loaded, in playlist order, and the version tag of the copy saved on the phone. */
     private val cache = host.songs
     private val loader = PlaylistLoader(spotify, cache)
-    /** What the kept-songs playlist already holds, so a song is never added to it twice. Not used for Liked Songs. */
-    private val keepersSongs = keepers?.takeIf { !it.isLikedSongs }?.let { PlaylistContents(spotify, loader, it) }
+    /** What each playlist songs were kept in already holds, so a song is never added twice. Not used for Liked Songs. */
+    private val contents = HashMap<String, PlaylistContents>()
     private var allEntries: List<PlaylistEntry> = emptyList()
     private var savedSnapshot: String? = null
     /** The version tag the saved copy on the phone was written with. Removals are noted against it. */
@@ -103,7 +111,10 @@ internal class PlaylistTidier(
         cache.saveRemovals(playlist.id, base, newSnapshot, loadedTotal - removed.size, removed)
     }
 
-    /** Saves [d] to History and, with clean-up on, moves or removes the song. Runs in [TidyQueue]. */
+    /**
+     * Saves [d] to History, adds a kept song to its places and, with clean-up on, takes the song
+     * out of the playlist. Runs in [TidyQueue].
+     */
     suspend fun tidy(d: Decision) {
         if (d.undone) return
         // Saved before anything is removed, so a song never leaves the playlist without a trace.
@@ -112,19 +123,17 @@ internal class PlaylistTidier(
         // clean-up takes it out of the playlist, because then there's nothing to leave out.
         val uri = d.entry.track.uri
         host.heard.add(playlist.id, uri)
-        if (keepers == null) return
+        if (d.places.isEmpty() && keepers == null) return
         try {
-            if (d.kept) {
-                val added = addToKeepers(uri)
-                if (added) d.addedTo = keepers.id
-                // Undo keep in History goes by this, so it never takes out a copy that was there before.
-                withContext(Dispatchers.IO) { host.history.setKeepAdded(d.time, added) }
-            }
+            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return else null
             if (d.undone) return
-            // A kept song only leaves the playlist once it's safely in the keepers playlist.
-            removeFromPlaylist(d)
-            // Another copy of the song may still be in the playlist. That one stays left out.
-            if (!stillInPlaylist(uri)) host.heard.remove(playlist.id, uri)
+            if (keepers != null) {
+                removeFromPlaylist(d)
+                // Another copy of the song may still be in the playlist. That one stays left out.
+                if (!stillInPlaylist(uri)) host.heard.remove(playlist.id, uri)
+            }
+            // The usual place needs no announcement. One picked for this song does.
+            if (d.picked && !d.undone) Session.update { it.copy(lastAction = note) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -133,7 +142,8 @@ internal class PlaylistTidier(
             if (d.undone) return
             val problem = when {
                 d.removedFromPlaylist -> return
-                d.addedTo != null -> "Added ${d.entry.track.name} to ${keepers.name}, but couldn't remove it from ${playlist.name}: ${e.message}"
+                d.addedTo.isNotEmpty() ->
+                    "Added ${d.entry.track.name} to ${names(d, d.addedTo)}, but couldn't remove it from ${playlist.name}: ${e.message}"
                 else -> "Couldn't update your playlists for ${d.entry.track.name}: ${e.message}"
             }
             Session.update { it.copy(lastAction = problem) }
@@ -141,24 +151,71 @@ internal class PlaylistTidier(
     }
 
     /**
-     * Puts a kept song in the keepers playlist or Liked Songs. False if it was there already, so
+     * Adds a kept song to each of its places, and returns a line that says where it went. Null if
+     * some of them didn't take it, or it was undone meanwhile: then it stays in the playlist too.
+     */
+    private suspend fun addToPlaces(d: Decision): String? {
+        val uri = d.entry.track.uri
+        val song = d.entry.track.name
+        val done = ArrayList<KeptPlace>()
+        val failed = ArrayList<String>()
+        var problem: Exception? = null
+        for (place in d.places) {
+            if (d.undone) return null
+            try {
+                val added = addTo(place, uri)
+                if (added) d.addedTo += place.id
+                done += KeptPlace(place.id, place.name, added)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e("Couldn't add song ${d.index + 1} to one of its places", e)
+                failed += place.name
+                problem = e
+            }
+        }
+        // Undo keep in History goes by this, so it never takes out a copy that was there before.
+        if (done.isNotEmpty()) withContext(Dispatchers.IO) { host.history.setKeptIn(d.time, done) }
+        problem?.let { e ->
+            if (done.isEmpty()) throw e
+            if (d.undone) return null
+            val stays = if (keepers != null) " It's still in ${playlist.name}." else ""
+            Session.update {
+                it.copy(lastAction = "$song is in ${done.map { p -> p.name }.inWords()}, but couldn't be added to ${failed.inWords()}: ${e.message}$stays")
+            }
+            return null
+        }
+        val (new, before) = done.partition { it.added == true }
+        return when {
+            before.isEmpty() -> "“$song” added to ${new.map { it.name }.inWords()}"
+            new.isEmpty() -> "“$song” was already in ${before.map { it.name }.inWords()}"
+            else -> "“$song” added to ${new.map { it.name }.inWords()}. It was already in ${before.map { it.name }.inWords()}."
+        }
+    }
+
+    /**
+     * Puts a kept song in [place], a playlist or Liked Songs. False if it was there already, so
      * nothing was added, and Undo has nothing to take back out.
      */
-    private suspend fun addToKeepers(uri: String): Boolean {
-        val keepers = keepers ?: return false
-        if (keepers.isLikedSongs) {
+    private suspend fun addTo(place: Playlist, uri: String): Boolean {
+        if (place.isLikedSongs) {
             if (spotify.isInLibrary(uri)) return false
             spotify.saveToLibrary(uri)
             return true
         }
-        if (keepersSongs?.has(uri) == true) {
-            DebugLog.i("Kept song is already in the kept-songs playlist; not adding it again")
+        val songs = contents.getOrPut(place.id) { PlaylistContents(spotify, loader, place) }
+        if (songs.has(uri)) {
+            DebugLog.i("Kept song is already in the playlist it goes to; not adding it again")
             return false
         }
-        spotify.addToPlaylist(keepers.id, uri)
-        keepersSongs?.added(uri)
+        spotify.addToPlaylist(place.id, uri)
+        songs.added(uri)
         return true
     }
+
+    /** The names of the places with these [ids], for a message about [d]. */
+    private fun names(d: Decision, ids: List<String>): String =
+        ids.map { id -> (d.places + listOfNotNull(keepers)).firstOrNull { it.id == id }?.name ?: "your kept songs" }.inWords()
 
     /**
      * Takes [d]'s song out of the playlist. Spotify takes out every copy of a song at once, so if
@@ -226,6 +283,7 @@ internal class PlaylistTidier(
     /** The song isn't marked as taken out until it has been. See [tidy]. */
     private suspend fun saveToHistory(d: Decision) {
         val item = historyItem(d.entry.track, d.time, d.kept, d.explicit)
+            .withKeptPlaces(d.places.map { KeptPlace(it.id, it.name, added = null) })
         withContext(Dispatchers.IO) { host.history.add(item) }
     }
 
@@ -238,8 +296,7 @@ internal class PlaylistTidier(
         sourceId = playlist.id,
         sourceName = playlist.name,
         kept = kept,
-        keepersName = if (kept) keepers?.name else null,
-        keepersId = if (kept) keepers?.id else null,
+        keepersName = null,
         removed = false,
         position = null,
         explicit = explicit,
@@ -297,15 +354,24 @@ internal class PlaylistTidier(
                 removedPositions -= d.entry.position
                 updateSavedSongs(snapshot)
             }
-            d.addedTo?.let { id ->
-                if (id == Playlist.LIKED_SONGS_ID) {
-                    spotify.removeFromLibrary(uri)
-                } else {
-                    spotify.removeFromPlaylist(id, uri)
-                    if (id == keepers?.id) keepersSongs?.removed(uri)
+            // Each place is tried, so one that Spotify refuses doesn't hold up the others.
+            var problem: Exception? = null
+            for (id in d.addedTo) {
+                try {
+                    if (id == Playlist.LIKED_SONGS_ID) {
+                        spotify.removeFromLibrary(uri)
+                    } else {
+                        spotify.removeFromPlaylist(id, uri)
+                        contents[id]?.removed(uri)
+                    }
+                    d.addedTo -= id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    problem = e
                 }
-                d.addedTo = null
             }
+            problem?.let { throw it }
             withContext(Dispatchers.IO) { host.history.remove(d.time) }
         } catch (e: CancellationException) {
             throw e
@@ -314,10 +380,15 @@ internal class PlaylistTidier(
             val problem = when {
                 d.removedFromPlaylist && d.entry.position in removedPositions ->
                     "Couldn't put ${d.entry.track.name} back in ${playlist.name}. You can put it back from History."
-                d.addedTo != null -> {
-                    // Back in the playlist, so History mustn't offer to add it a second time.
-                    withContext(Dispatchers.IO) { host.history.setRemoved(d.time, null) }
-                    "Couldn't take ${d.entry.track.name} out of ${keepers?.name}: ${e.message}"
+                d.addedTo.isNotEmpty() -> {
+                    val left = d.addedTo
+                    withContext(Dispatchers.IO) {
+                        // Back in the playlist, so History mustn't offer to add it a second time.
+                        host.history.setRemoved(d.time, null)
+                        // It lists only the places the song is still in, so Undo keep there can finish the job.
+                        host.history.setKeptIn(d.time, left.map { KeptPlace(it, names(d, listOf(it)), added = true) })
+                    }
+                    "Couldn't take ${d.entry.track.name} out of ${names(d, left)}: ${e.message}"
                 }
                 else -> return
             }

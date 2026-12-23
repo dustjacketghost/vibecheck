@@ -13,6 +13,9 @@ import app.vibecheck.data.HistoryStats
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SongHistory
+import app.vibecheck.data.inWords
+import app.vibecheck.data.keptPlaces
+import app.vibecheck.data.withKeptPlaces
 import app.vibecheck.session.Command
 import app.vibecheck.session.PlaylistContents
 import app.vibecheck.session.PlaylistLoader
@@ -254,13 +257,13 @@ class HistoryPage internal constructor(
                     it.copy(kept = true, keepersName = target.name, keepersId = target.id, keepAdded = added)
                 }
             }
-            Session.send(Command.HistoryKept(item.time, kept = true, addedTo = target.id.takeIf { added }))
+            Session.send(Command.HistoryKept(item.time, kept = true, addedTo = listOfNotNull(target.id.takeIf { added })))
             DebugLog.i("Kept a song after all from History")
             HistoryNotice("Kept “${item.trackName}” in ${target.name}") {
                 historyChange(item, "Couldn't undo that") {
                     if (added) removeFromKeepers(target.id, item.trackUri)
                     withContext(Dispatchers.IO) { SongHistory.update(item.time) { item } }
-                    Session.send(Command.HistoryKept(item.time, kept = false, addedTo = null))
+                    Session.send(Command.HistoryKept(item.time, kept = false, addedTo = emptyList()))
                     null
                 }
             }
@@ -268,36 +271,48 @@ class HistoryPage internal constructor(
     }
 
     /**
-     * Takes a kept song back out of the playlist it was kept in (or Liked Songs). If clean-up moved
-     * it out of its playlist, it stays out, and History offers Put back for it.
+     * Takes a kept song back out of every place it was kept in: playlists, Liked Songs or both. If
+     * clean-up moved it out of its playlist, it stays out, and History offers Put back for it.
      */
     fun undoKeep(item: HistoryItem) {
-        if (!item.kept || item.keepersName == null) return
-        val id = item.keepersId ?: keepersIdFor(item.keepersName)
-        if (id == null) {
-            historyNotice = HistoryNotice("Couldn't find ${item.keepersName} in your playlists.")
+        val places = item.keptPlaces.map { it.copy(id = it.id ?: keepersIdFor(it.name)) }
+        if (!item.kept || places.isEmpty()) return
+        val lost = places.filter { it.id == null }
+        if (lost.isNotEmpty()) {
+            historyNotice = HistoryNotice("Couldn't find ${lost.map { it.name }.inWords()} in your playlists.")
             return
         }
-        // The song was in the kept-songs playlist before it was kept, so the keep added nothing
-        // and there's nothing to take out. Taking it out anyway would remove that earlier copy.
-        val thereBefore = item.keepAdded == false
+        // Where the song was before it was kept, the keep added nothing and there's nothing to
+        // take out. Taking it out anyway would remove that earlier copy.
+        val (there, added) = places.partition { it.added == false }
         historyChange(item, "Couldn't undo the keep") {
-            if (!thereBefore) removeFromKeepers(id, item.trackUri)
-            withContext(Dispatchers.IO) {
-                SongHistory.update(item.time) { it.copy(kept = false, keepersName = null, keepersId = null, keepAdded = null) }
+            var left = places
+            for (place in added) {
+                place.id?.let { removeFromKeepers(it, item.trackUri) }
+                left = left - place
+                // Noted one at a time, so if Spotify refuses the next, History still lists where the song is.
+                if (left.isNotEmpty()) withContext(Dispatchers.IO) { SongHistory.update(item.time) { it.withKeptPlaces(left) } }
             }
-            Session.send(Command.HistoryKept(item.time, kept = false, addedTo = null))
+            withContext(Dispatchers.IO) {
+                SongHistory.update(item.time) { it.copy(kept = false).withKeptPlaces(emptyList()) }
+            }
+            Session.send(Command.HistoryKept(item.time, kept = false, addedTo = emptyList()))
             DebugLog.i("Undid a keep from History")
-            val text = if (thereBefore) {
-                "“${item.trackName}” was already in ${item.keepersName} before you kept it, so it stays there"
-            } else {
-                "Took “${item.trackName}” out of ${item.keepersName}"
+            val out = added.map { it.name }.inWords()
+            val stays = there.map { it.name }.inWords()
+            val text = when {
+                there.isEmpty() -> "Took “${item.trackName}” out of $out"
+                added.isEmpty() -> "“${item.trackName}” was already in $stays before you kept it, so it stays there"
+                else -> "Took “${item.trackName}” out of $out. It was already in $stays, so it stays there."
             }
             HistoryNotice(text) {
                 historyChange(item, "Couldn't undo that") {
-                    val added = !thereBefore && addToKeepers(id, item.trackUri)
-                    withContext(Dispatchers.IO) { SongHistory.update(item.time) { item.copy(keepAdded = added) } }
-                    Session.send(Command.HistoryKept(item.time, kept = true, addedTo = id.takeIf { added }))
+                    val back = places.map { place ->
+                        val id = place.id
+                        place.copy(added = place.added != false && id != null && addToKeepers(id, item.trackUri))
+                    }
+                    withContext(Dispatchers.IO) { SongHistory.update(item.time) { item.withKeptPlaces(back) } }
+                    Session.send(Command.HistoryKept(item.time, kept = true, addedTo = back.filter { it.added == true }.mapNotNull { it.id }))
                     null
                 }
             }
