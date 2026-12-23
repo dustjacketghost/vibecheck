@@ -528,7 +528,7 @@ internal fun ListenSettings(vm: MainViewModel) {
     }
 }
 
-/** How long each song plays, where it starts, and what the + button adds. */
+/** How long each song plays, where it starts, what the + buttons add, and when the screen stays on. */
 @Composable
 internal fun ListenControls(vm: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -562,6 +562,18 @@ internal fun ListenControls(vm: MainViewModel) {
                 ChoiceChip(selected = vm.startPercent == percent, label = label, onClick = { vm.updateStartPercent(percent) })
             }
         }
+        Text("Keep screen on", style = MaterialTheme.typography.titleMedium)
+        // Scrolls sideways if large text makes the three wider than the phone.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeepScreenOn.entries.forEach { choice ->
+                ChoiceChip(selected = vm.keepScreenOn == choice, label = choice.label, onClick = { vm.updateKeepScreenOn(choice) })
+            }
+        }
+        Text(
+            "While a song plays on the listening page.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -79,6 +79,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_button_labels", true)
         set(value) = sp.edit { putBoolean("show_button_labels", value) }
 
+    /** A KeepScreenOn name: when the listening page keeps the screen on. */
+    var keepScreenOn: String?
+        get() = sp.getString("keep_screen_on", null)
+        set(value) = sp.edit { putString("keep_screen_on", value) }
+
     /** A HapticStrength name: how strong vibrations are, or off. */
     var hapticStrength: String?
         get() = sp.getString("haptic_strength", null)
@@ -315,7 +320,7 @@ class Prefs(context: Context) {
             "history_max_days", "history_max_songs", "history_max_mb",
         )
         val BACKED_UP_TEXTS = listOf(
-            KEY_SORT, "accent", "haptic_strength", "history_view", "stats_tab", "stats_period",
+            KEY_SORT, "accent", "keep_screen_on", "haptic_strength", "history_view", "stats_tab", "stats_period",
             "default_playlist", "default_playlist_name", "keepers_id", "kept_in_lately",
         )
         val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, "genres_from_musicbrainz")

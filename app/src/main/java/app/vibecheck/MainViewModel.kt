@@ -34,6 +34,7 @@ import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
 import app.vibecheck.spotify.SpotifyClient
 import app.vibecheck.ui.Accent
+import app.vibecheck.ui.KeepScreenOn
 import app.vibecheck.widget.VibeCheckWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var longExtraSeconds by mutableIntStateOf(prefs.longExtraSeconds)
         private set
     var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
+        private set
+    var keepScreenOn by mutableStateOf(KeepScreenOn.fromName(prefs.keepScreenOn))
         private set
     var hapticStrength by mutableStateOf(HapticStrength.fromName(prefs.hapticStrength))
         private set
@@ -333,6 +336,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         extraSeconds = prefs.extraSeconds
         longExtraSeconds = prefs.longExtraSeconds
         showButtonLabels = prefs.showButtonLabels
+        keepScreenOn = KeepScreenOn.fromName(prefs.keepScreenOn)
         hapticStrength = HapticStrength.fromName(prefs.hapticStrength)
         nudgeBeforeSkip = prefs.nudgeBeforeSkip
         voiceTones = prefs.voiceTones
@@ -428,6 +432,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateShowButtonLabels(show: Boolean) {
         showButtonLabels = show
         prefs.showButtonLabels = show
+    }
+
+    fun updateKeepScreenOn(choice: KeepScreenOn) {
+        keepScreenOn = choice
+        prefs.keepScreenOn = choice.name
     }
 
     /** Vibrates for something just tapped or swiped, unless vibration is off. */
