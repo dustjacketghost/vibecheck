@@ -25,6 +25,7 @@ import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SortOrder
+import app.vibecheck.session.TidyQueue
 import app.vibecheck.session.canBeEditedBy
 import app.vibecheck.session.keepersNamed
 import app.vibecheck.session.planListen
@@ -146,6 +147,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val count = if (id == null) 0 else heardSongs.count(id)
             // The playlist may have been changed in Settings while the count was read.
             if (id == defaultPlaylistId) heardCount = count
+        }
+    }
+
+    /**
+     * Asks Spotify how many songs the Listen playlist holds now, so Home shows the right number
+     * after a session took some out, or after songs were added in Spotify. It's one small request.
+     * If it fails, the number already showing stays.
+     */
+    fun refreshSongCount() {
+        val id = defaultPlaylist?.id ?: return
+        viewModelScope.launch {
+            try {
+                // The last songs of a session may still be on their way out of the playlist.
+                TidyQueue.waitUntilDone(LAST_CLEAN_UP_MS)
+                val count = client.playlistVersion(id)?.total ?: return@launch
+                // Null if you logged out while Spotify was answering.
+                val shown = playlists.firstOrNull { it.id == id } ?: return@launch
+                if (shown.trackCount == count) return@launch
+                DebugLog.i("The Listen playlist now holds $count songs (was ${shown.trackCount})")
+                val updated = playlists.map { if (it.id == id) it.copy(trackCount = count) else it }
+                playlists = updated
+                val owner = myUserId ?: return@launch
+                // Only this one number is new, so the list as a whole keeps its age.
+                val loadedAt = playlistsLoadedAt
+                withContext(Dispatchers.IO) { savedPlaylists.save(owner, updated, loadedAt) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.i("Couldn't refresh the number of songs: ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -443,3 +474,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
 /** How many of the playlists last picked for a song are remembered, to show first the next time. */
 private const val KEPT_IN_LATELY = 5
+
+/** How long the count of songs on Home waits for a session's last playlist changes. */
+private const val LAST_CLEAN_UP_MS = 60_000L

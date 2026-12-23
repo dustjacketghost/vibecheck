@@ -335,9 +335,13 @@ private fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.updates.checkForUpdate() }
 
     val listening = session.running
-    // How many songs Listen will leave out. Counted again whenever a session ends or the playlist changes.
+    // How many songs the playlist holds and how many of them Listen will leave out. Counted again
+    // whenever a session ends or the playlist changes.
     LaunchedEffect(listening, vm.defaultPlaylistId) {
-        if (!listening) vm.refreshHeardCount()
+        if (!listening) {
+            vm.refreshHeardCount()
+            vm.refreshSongCount()
+        }
     }
     if (page == Page.SETTINGS) {
         SettingsScreen(vm, listening, onBack = onBack, onShowHistory = { onOpenPage(Page.HISTORY) })
