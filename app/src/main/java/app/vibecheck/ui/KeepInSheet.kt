@@ -5,14 +5,12 @@ package app.vibecheck.ui
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -38,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,7 +47,6 @@ import app.vibecheck.session.Session
 import app.vibecheck.session.SessionUi
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.Track
-import coil3.compose.AsyncImage
 
 /**
  * The list behind a long press on Keep: every place [song] can go, to tick one or several. The
@@ -177,17 +173,7 @@ private fun PlaceRow(place: Playlist, detail: String, ticked: Boolean, onTick: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box {
-            PlaylistThumb(if (place.isLikedSongs) Lucide.Keep else Lucide.Headphones)
-            if (place.imageUrl != null) {
-                AsyncImage(
-                    model = place.imageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
-                )
-            }
-        }
+        PlaylistCover(place)
         Column(Modifier.weight(1f)) {
             Text(place.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
