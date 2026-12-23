@@ -19,6 +19,8 @@ class VoiceWordsTest {
         assertAsks(VoiceCommand.PAUSE, "PAUSE", "HOLD ON", "PAUSE THE MUSIC")
         assertAsks(VoiceCommand.PLAY, "PLAY", "CONTINUE", "RESUME")
         assertAsks(VoiceCommand.UNDO, "UNDO", "GO BACK", "UNDO THAT")
+        assertAsks(VoiceCommand.ADD_TIME, "MORE TIME", "A BIT MORE", "A LITTLE LONGER", "A little longer, please.")
+        assertAsks(VoiceCommand.ADD_LONG_TIME, "MUCH MORE", "EVEN MORE", "EXTRA TIME")
     }
 
     // All of these came out of the engine for a computer voice saying the command.
@@ -28,13 +30,15 @@ class VoiceWordsTest {
         assertAsks(VoiceCommand.PAUSE, "OZ", "HAWSE", "OLD ON")
         assertAsks(VoiceCommand.PLAY, "LAY", "CONTINUED", "PRESUME")
         assertAsks(VoiceCommand.UNDO, "AND DO", "AND DO THAT", "UNDIEU", "O'BACK", "WHO BACK")
+        assertAsks(VoiceCommand.ADD_TIME, "WAR TIME", "BIT MORE", "LITTLE LONGER")
+        assertAsks(VoiceCommand.ADD_LONG_TIME, "EXTRY TIME", "EVE MORE")
     }
 
     @Test fun theScreenCanShowWhatWasSaid() = assertEquals("next", VoiceWords.hear("EXT")?.words)
 
     @Test fun aCommandInsideOrdinaryTalkDoesNothing() = assertNothing(
         "", "LET'S SKIP LUNCH", "THE NEXT ONE IS FINE", "NEXT WEEK", "WE SHOULD KEEP GOING UNTIL FIVE", "KEEP GOING",
-        "HOLD ON A SECOND", "LET'S GO BACK", "REMOVE THAT FILE", "PLAY IT AGAIN", "JUST SKIP IT FOR NOW", "I'M BACK",
+        "HOLD ON A SECOND", "LET'S GO BACK", "REMOVE THAT FILE", "PLAY IT AGAIN", "JUST SKIP IT FOR NOW", "I'M BACK", "I NEED MORE TIME", "ONE TIME", "MUCH BETTER",
     )
 
     @Test fun shortAnswersDoNothing() = assertNothing(

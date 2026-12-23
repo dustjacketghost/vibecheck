@@ -213,7 +213,7 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
     private fun carryOut(phrase: VoicePhrase, turn: Pair<Int, String?>) {
         val command = phrase.command
         val ui = Session.ui.value
-        val aboutTheSong = command == VoiceCommand.KEEP || command == VoiceCommand.SKIP
+        val aboutTheSong = command in ABOUT_THE_SONG
         // The words were about the song that was playing when they were said.
         if (aboutTheSong && (ui.starting || turn != turnNow())) {
             DebugLog.i("Voice: ${phrase.words} came too late, the song had changed")
@@ -225,13 +225,24 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
             VoiceCommand.PAUSE -> Command.TogglePause.takeIf { ui.track != null && !ui.paused && !ui.starting } to VoiceTone.HEARD
             VoiceCommand.PLAY -> Command.TogglePause.takeIf { ui.track != null && ui.paused } to VoiceTone.HEARD
             VoiceCommand.UNDO -> Command.Undo.takeIf { ui.undoLabel != null } to VoiceTone.HEARD
+            // The same amounts as the two add-time buttons, and only while the countdown runs, like them.
+            VoiceCommand.ADD_TIME -> addTime(prefs.extraSeconds, ui) to VoiceTone.HEARD
+            VoiceCommand.ADD_LONG_TIME -> addTime(prefs.longExtraSeconds, ui) to VoiceTone.HEARD
         }
-        show("Heard “${phrase.words}”")
+        show(
+            when {
+                send is Command.AddTime -> "Added ${send.seconds} seconds"
+                command == VoiceCommand.ADD_LONG_TIME && prefs.longExtraSeconds == 0 -> "The long add-time button is off"
+                else -> "Heard “${phrase.words}”"
+            },
+        )
         if (send == null) return
         commandsDone++
         Session.send(send)
         tone(tone)
     }
+
+    private fun addTime(seconds: Int, ui: SessionUi) = Command.AddTime(seconds).takeIf { seconds > 0 && ui.secondsLeft != null }
 
     private fun tone(tone: VoiceTone) {
         if (prefs.voiceTones) tones.play(tone)
@@ -256,6 +267,8 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
         const val CHECK_MS = 2_000L
         const val RETRY_MS = 5_000L
         const val SHOW_MS = 4_000L
+        /** These are meant for the song that was playing when they were said. */
+        val ABOUT_THE_SONG = setOf(VoiceCommand.KEEP, VoiceCommand.SKIP, VoiceCommand.ADD_TIME, VoiceCommand.ADD_LONG_TIME)
         val HEADPHONES = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,

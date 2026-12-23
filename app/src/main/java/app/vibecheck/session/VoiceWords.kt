@@ -1,6 +1,6 @@
 package app.vibecheck.session
 
-enum class VoiceCommand { KEEP, SKIP, PAUSE, PLAY, UNDO }
+enum class VoiceCommand { KEEP, SKIP, PAUSE, PLAY, UNDO, ADD_TIME, ADD_LONG_TIME }
 
 /** Something that can be said, and how else the speech engine writes it down. */
 class VoicePhrase(val command: VoiceCommand, val words: String, misheard: String = "") {
@@ -33,6 +33,12 @@ object VoiceWords {
         VoicePhrase(VoiceCommand.PLAY, "play", "plays, plate, lay, blay, blake, blade, lake"),
         VoicePhrase(VoiceCommand.UNDO, "go back", "go bag, oh back, who back, so back, row back, oback, obac, rebec"),
         VoicePhrase(VoiceCommand.UNDO, "undo", "and do, and dieu, undieu, undue, undou, undu, ondo"),
+        VoicePhrase(VoiceCommand.ADD_TIME, "more time", "war time, wor time, or time, four time"),
+        VoicePhrase(VoiceCommand.ADD_TIME, "a bit more", "bit more"),
+        VoicePhrase(VoiceCommand.ADD_TIME, "a little longer", "little longer"),
+        VoicePhrase(VoiceCommand.ADD_LONG_TIME, "much more"),
+        VoicePhrase(VoiceCommand.ADD_LONG_TIME, "even more"),
+        VoicePhrase(VoiceCommand.ADD_LONG_TIME, "extra time", "extry time"),
     )
 
     /** Words that may come before a command. */

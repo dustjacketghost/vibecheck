@@ -114,6 +114,8 @@ private fun VoiceControls(vm: MainViewModel) {
         "While you listen, say one of these by itself:\n" +
             "Keep: “next”, “love it” or “keep”\nSkip: “skip” or “remove”\nPause: “hold on” or “pause”\n" +
             "Play: “continue”, “resume” or “play”\nUndo: “go back” or “undo”\n" +
+            "Short add-time: “more time”, “a bit more” or “a little longer”\n" +
+            "Long add-time: “much more”, “even more” or “extra time”\n" +
             "The phone's mic stays on during a session, and nothing you say leaves the phone.",
     )
     SwitchRow(

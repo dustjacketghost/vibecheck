@@ -17,7 +17,7 @@ enum class VoiceTone(val file: Int, val lengthMs: Long) {
     KEPT(R.raw.voice_kept, 450),
     /** Two lower notes going down. */
     DISCARDED(R.raw.voice_discarded, 480),
-    /** One short note: heard you (pause, play or undo). */
+    /** One short note: heard you (pause, play, undo or more time). */
     HEARD(R.raw.voice_heard, 160),
 }
 
