@@ -2,8 +2,11 @@
 
 package app.vibecheck.ui
 
+import android.Manifest
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.SortOrder
+import app.vibecheck.session.SpeechEngine
+import app.vibecheck.session.Voice
 import app.vibecheck.spotify.Playlist
 import kotlinx.coroutines.launch
 
@@ -90,6 +95,7 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
             SettingsTab.LISTENING -> TabColumn {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsCard { ListenControls(vm) }
+                    SettingsCard { VoiceControls(vm) }
                     SettingsCard { VibrationControls(vm) }
                 }
             }
@@ -103,6 +109,32 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
             SettingsTab.APP -> AppTab(vm, listening, onShowHistory)
         }
     }
+}
+
+/** Voice commands. Turning them on asks for the microphone the first time. */
+@Composable
+private fun VoiceControls(vm: MainViewModel) {
+    val context = LocalContext.current
+    val askForMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) vm.updateVoiceCommands(true)
+        else vm.message = "Voice commands need the microphone. You can allow it in Android's settings, under Apps, VibeCheck, Permissions."
+    }
+    // Shown once the mic is allowed, because that's asked for when the switch is turned on.
+    val problem = if (Voice.hasPermission(context) || !SpeechEngine.fitsThisPhone) Voice.problem(context) else null
+    SwitchRow(
+        "Voice commands",
+        problem ?: "While you listen, say “VibeCheck”, then keep, next, pause, play or undo. The phone's mic stays on during a session, and nothing you say leaves the phone.",
+        vm.voiceCommands && problem == null,
+        { on -> if (on && !Voice.hasPermission(context)) askForMic.launch(Manifest.permission.RECORD_AUDIO) else vm.updateVoiceCommands(on) },
+        enabled = problem == null,
+    )
+    SwitchRow(
+        "Tones for voice commands",
+        "A rising tone for kept, a falling one for discarded. The music dips while they play.",
+        vm.voiceTones,
+        vm::updateVoiceTones,
+        enabled = vm.voiceCommands && problem == null,
+    )
 }
 
 /** How strong vibrations are, and the buzz before a skip. */

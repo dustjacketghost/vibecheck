@@ -89,6 +89,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("nudge_before_skip", false)
         set(value) = sp.edit { putBoolean("nudge_before_skip", value) }
 
+    /** Whether VibeCheck listens for "VibeCheck, keep" and the like during a session. Off unless turned on. */
+    var voiceCommands: Boolean
+        get() = sp.getBoolean("voice_commands", false)
+        set(value) = sp.edit { putBoolean("voice_commands", value) }
+
+    /** Whether a tone says what a voice command did. */
+    var voiceTones: Boolean
+        get() = sp.getBoolean("voice_tones", true)
+        set(value) = sp.edit { putBoolean("voice_tones", value) }
+
     /** A HistoryView name: how History was last shown (list, cover wall or timeline). */
     var historyView: String?
         get() = sp.getString("history_view", null)
@@ -308,7 +318,7 @@ class Prefs(context: Context) {
             KEY_SORT, "accent", "haptic_strength", "history_view", "stats_tab", "stats_period",
             "default_playlist", "default_playlist_name", "keepers_id", "kept_in_lately",
         )
-        val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", "hold_keep", KEY_CLEAN_UP, "genres_from_musicbrainz")
+        val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, "genres_from_musicbrainz")
         val BACKED_UP_LISTS = listOf("hidden_stats")
     }
 }

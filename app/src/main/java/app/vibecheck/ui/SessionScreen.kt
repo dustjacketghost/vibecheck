@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.Command
 import app.vibecheck.session.Covers
@@ -88,6 +89,8 @@ import app.vibecheck.session.RecentChoice
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
+import app.vibecheck.session.Voice
+import app.vibecheck.session.VoiceState
 import app.vibecheck.spotify.Track
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -248,13 +251,18 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 Session.send(Command.Keep)
             }
         }
-        Text(
-            "Swipe right to keep, left to skip",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-        )
+        val voice by Voice.state.collectAsStateWithLifecycle()
+        if (voice.mode == VoiceState.Mode.OFF) {
+            Text(
+                "Swipe right to keep, left to skip",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+            )
+        } else {
+            VoiceLine(voice)
+        }
     }
 
     // Closes once its last song is taken back, and doesn't spring open again at the next skip.
@@ -315,6 +323,31 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 }
             }
         }
+    }
+}
+
+/** Takes the swipe hint's place while voice commands are on: what it's listening for, what it heard, or why it can't. */
+@Composable
+private fun VoiceLine(voice: VoiceState) {
+    val colors = MaterialTheme.colorScheme
+    val listening = voice.mode == VoiceState.Mode.LISTENING
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(
+            Lucide.Mic,
+            contentDescription = null,
+            tint = if (listening) colors.secondary else colors.onSurfaceVariant,
+            modifier = Modifier.size(18.dp).graphicsLayer { alpha = if (listening) 1f else 0.55f },
+        )
+        Text(
+            voice.heard ?: voice.why ?: "Say “VibeCheck, keep” or “next”",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (voice.heard != null) colors.secondary else colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
