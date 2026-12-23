@@ -86,6 +86,9 @@ data class TrackGenres(
     val fetchedAt: Long,
 )
 
+/** When a playlist was last listened to (milliseconds since 1970). */
+data class PlaylistHeard(val playlistId: String, val lastAt: Long)
+
 @Dao
 interface ListenDao {
     @Insert
@@ -103,6 +106,10 @@ interface ListenDao {
     /** Just the days anything was heard, for the streak, which looks past the chosen time span. */
     @Query("SELECT startedAt FROM listens WHERE outcome != 'NONE' ORDER BY startedAt DESC")
     suspend fun times(): List<Long>
+
+    /** When each playlist was last listened to. */
+    @Query("SELECT playlistId, MAX(startedAt) AS lastAt FROM listens GROUP BY playlistId")
+    suspend fun lastHeard(): List<PlaylistHeard>
 
     @Query("SELECT COUNT(*) FROM listens")
     suspend fun count(): Int
@@ -210,6 +217,9 @@ object ListenStats : StatsLog {
     suspend fun since(from: Long): List<Listen> = dao().since(from)
 
     suspend fun times(): List<Long> = dao().times()
+
+    /** When each playlist was last listened to, by playlist id. */
+    suspend fun lastHeard(): Map<String, Long> = dao().lastHeard().associate { it.playlistId to it.lastAt }
 
     suspend fun genres(): Map<String, List<String>> =
         dao().genres().associate { it.trackUri to it.list() }

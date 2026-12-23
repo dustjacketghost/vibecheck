@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HeardSongs
+import app.vibecheck.data.ListenStats
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SavedPlaylists
@@ -154,6 +155,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val count = if (id == null) 0 else heardSongs.count(id)
             // The playlist may have been changed in Settings while the count was read.
             if (id == defaultPlaylistId) heardCount = count
+        }
+    }
+
+    /** When each playlist was last listened to, by playlist id. Refreshed with [refreshLastHeard]. */
+    var lastHeard by mutableStateOf<Map<String, Long>>(emptyMap())
+        private set
+
+    fun refreshLastHeard() {
+        viewModelScope.launch {
+            try {
+                lastHeard = ListenStats.lastHeard()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Only the order of the list on Home depends on it.
+                DebugLog.e("Couldn't read when playlists were last played", e)
+            }
         }
     }
 
