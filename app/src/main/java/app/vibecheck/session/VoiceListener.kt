@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
- * Listens for "VibeCheck, keep" and the other commands during a session.
+ * Listens for "next", "skip" and the other commands during a session.
  *
  * It uses the phone's own mic, never a Bluetooth headset's, because using that one drops the music
  * to phone-call quality. A [SoundGate] waits for someone to talk. Only then does the [SpeechEngine]
@@ -43,9 +43,6 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
     private val tones = VoiceTones(context, scope)
     private var job: Job? = null
     private var clearHeard: Job? = null
-
-    /** "VibeCheck" was said by itself, so a command counts by itself until then. */
-    private var nameCountsUntil = 0L
 
     // For the debug log.
     @Volatile private var micMs = 0L
@@ -142,7 +139,7 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
                 ?.let { mic.preferredDevice = it }
             mic.startRecording()
             val gate = SoundGate(FRAME_MS)
-            // The moment before someone is noticed, so the start of "VibeCheck" isn't cut off.
+            // The moment before someone is noticed, so the start of the word isn't cut off.
             val before = ArrayDeque<ShortArray>()
             var frames = 0
             while (currentCoroutineContext().isActive) {
@@ -194,24 +191,13 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
         val tookMs = SystemClock.elapsedRealtime() - startedAt
         talks++
         engineMs += tookMs
-        val heard = VoiceWords.hear(text, nameJustSaid = startedAt < nameCountsUntil)
-        // Other people's words don't belong in the log, so only a command or something close to the
-        // name is noted.
-        if (heard != Heard.Nothing || VoiceWords.soundsClose(text)) {
-            DebugLog.i("Voice: \"$text\" → $heard (${speech.ms} ms of sound, took $tookMs ms)")
+        val heard = VoiceWords.hear(text)
+        // Other people's words don't belong in the log, so only a command or something close to one
+        // is noted.
+        if (heard != null || VoiceWords.soundsClose(text)) {
+            DebugLog.i("Voice: \"$text\" → ${heard?.words ?: "nothing"} (${speech.ms} ms of sound, took $tookMs ms)")
         }
-        when (heard) {
-            is Heard.Asked -> {
-                nameCountsUntil = 0L
-                carryOut(heard.command, speech.turn)
-            }
-            Heard.NameOnly -> {
-                nameCountsUntil = SystemClock.elapsedRealtime() + NAME_COUNTS_MS
-                show("Yes? Say keep, next, pause or undo")
-                tone(VoiceTone.HEARD)
-            }
-            Heard.Nothing -> Unit
-        }
+        if (heard != null) carryOut(heard, speech.turn)
     }
 
     /** The engine takes numbers between -1 and 1, and does best when quiet speech is turned up. */
@@ -224,12 +210,13 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
         return out
     }
 
-    private fun carryOut(command: VoiceCommand, turn: Pair<Int, String?>) {
+    private fun carryOut(phrase: VoicePhrase, turn: Pair<Int, String?>) {
+        val command = phrase.command
         val ui = Session.ui.value
         val aboutTheSong = command == VoiceCommand.KEEP || command == VoiceCommand.SKIP
         // The words were about the song that was playing when they were said.
         if (aboutTheSong && (ui.starting || turn != turnNow())) {
-            DebugLog.i("Voice: ${command.word} came too late, the song had changed")
+            DebugLog.i("Voice: ${phrase.words} came too late, the song had changed")
             return show("Too late, the song had already changed")
         }
         val (send, tone) = when (command) {
@@ -239,7 +226,7 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
             VoiceCommand.PLAY -> Command.TogglePause.takeIf { ui.track != null && ui.paused } to VoiceTone.HEARD
             VoiceCommand.UNDO -> Command.Undo.takeIf { ui.undoLabel != null } to VoiceTone.HEARD
         }
-        show("Heard “${command.word}”")
+        show("Heard “${phrase.words}”")
         if (send == null) return
         commandsDone++
         Session.send(send)
@@ -268,7 +255,6 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
         const val MOST_BOOST = 20f
         const val CHECK_MS = 2_000L
         const val RETRY_MS = 5_000L
-        const val NAME_COUNTS_MS = 5_000L
         const val SHOW_MS = 4_000L
         val HEADPHONES = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET,

@@ -1067,7 +1067,7 @@ class SkipRunner(
         val TITLE_EXTRAS = Regex("""\s*[(\[].*?[)\]]|\s+-\s.*$""")
         const val SKIP_TIMEOUT_MS = 8_000L
         const val MIN_AFTER_RESUME_MS = 3_000L
-        /** The least time a song has left after "VibeCheck" is heard, for the command to follow. */
+        /** The least time a song has left after someone starts talking, in case it's a command. */
         const val VOICE_WAIT_MS = 4_000L
         /** How long before a skip the nudge comes. */
         const val NUDGE_MS = 5_000L

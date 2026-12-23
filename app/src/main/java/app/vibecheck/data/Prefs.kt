@@ -89,7 +89,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("nudge_before_skip", false)
         set(value) = sp.edit { putBoolean("nudge_before_skip", value) }
 
-    /** Whether VibeCheck listens for "VibeCheck, keep" and the like during a session. Off unless turned on. */
+    /** Whether VibeCheck listens for "next", "skip" and the like during a session. Off unless turned on. */
     var voiceCommands: Boolean
         get() = sp.getBoolean("voice_commands", false)
         set(value) = sp.edit { putBoolean("voice_commands", value) }

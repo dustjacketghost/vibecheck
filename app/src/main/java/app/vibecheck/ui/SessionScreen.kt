@@ -89,8 +89,8 @@ import app.vibecheck.session.RecentChoice
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
+import app.vibecheck.session.SpeechEngine
 import app.vibecheck.session.Voice
-import app.vibecheck.session.VoiceState
 import app.vibecheck.spotify.Track
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -252,7 +252,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
             }
         }
         val voice by Voice.state.collectAsStateWithLifecycle()
-        if (voice.mode == VoiceState.Mode.OFF) {
+        if (!SpeechEngine.fitsThisPhone) {
             Text(
                 "Swipe right to keep, left to skip",
                 style = MaterialTheme.typography.bodyMedium,
@@ -261,7 +261,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
             )
         } else {
-            VoiceLine(voice)
+            VoiceBar(vm, voice)
         }
     }
 
@@ -323,31 +323,6 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 }
             }
         }
-    }
-}
-
-/** Takes the swipe hint's place while voice commands are on: what it's listening for, what it heard, or why it can't. */
-@Composable
-private fun VoiceLine(voice: VoiceState) {
-    val colors = MaterialTheme.colorScheme
-    val listening = voice.mode == VoiceState.Mode.LISTENING
-    Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        Icon(
-            Lucide.Mic,
-            contentDescription = null,
-            tint = if (listening) colors.secondary else colors.onSurfaceVariant,
-            modifier = Modifier.size(18.dp).graphicsLayer { alpha = if (listening) 1f else 0.55f },
-        )
-        Text(
-            voice.heard ?: voice.why ?: "Say “VibeCheck, keep” or “next”",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (voice.heard != null) colors.secondary else colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
