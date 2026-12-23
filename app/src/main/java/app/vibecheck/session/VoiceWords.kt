@@ -41,6 +41,9 @@ object VoiceWords {
         VoicePhrase(VoiceCommand.ADD_LONG_TIME, "extra time", "extry time"),
     )
 
+    /** What can be said for each command, clearest first, for the list in Settings. */
+    val sayable: Map<VoiceCommand, List<String>> = phrases.groupBy({ it.command }, { it.words })
+
     /** Words that may come before a command. */
     private val openers = setOf("hey", "okay", "ok", "so", "um", "uh", "oh", "please")
 

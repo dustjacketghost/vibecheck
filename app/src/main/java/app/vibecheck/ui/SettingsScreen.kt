@@ -109,18 +109,13 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
 /** Voice commands, what can be said, and the tones that answer. */
 @Composable
 private fun VoiceControls(vm: MainViewModel) {
-    VoiceSwitch(
-        vm,
-        "While you listen, say one of these by itself:\n" +
-            "Keep: “next”, “love it” or “keep”\nSkip: “skip” or “remove”\nPause: “hold on” or “pause”\n" +
-            "Play: “continue”, “resume” or “play”\nUndo: “go back” or “undo”\n" +
-            "Short add-time: “more time”, “a bit more” or “a little longer”\n" +
-            "Long add-time: “much more”, “even more” or “extra time”\n" +
-            "The phone's mic stays on during a session, and nothing you say leaves the phone.",
-    )
+    VoiceSwitch(vm, "Say a phrase by itself while you listen. What you say stays on the phone.")
+    HorizontalDivider()
+    VoicePhrases()
+    HorizontalDivider()
     SwitchRow(
-        "Tones for voice commands",
-        "A rising tone for kept, a falling one for discarded. The music dips while they play.",
+        "Tones",
+        "A rising tone for kept, a falling one for discarded.",
         vm.voiceTones,
         vm::updateVoiceTones,
         enabled = vm.voiceCommands,

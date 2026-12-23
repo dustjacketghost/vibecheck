@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,12 +17,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.SpeechEngine
 import app.vibecheck.session.Voice
+import app.vibecheck.session.VoiceCommand
 import app.vibecheck.session.VoiceState
+import app.vibecheck.session.VoiceWords
 
 /**
  * The switch for voice commands, in Settings and in the listening page's quick settings. Turning
@@ -42,6 +46,40 @@ internal fun VoiceSwitch(vm: MainViewModel, detail: String) {
         enabled = SpeechEngine.fitsThisPhone,
     )
 }
+
+/** What each command does on the left, and what can be said for it on the right. */
+@Composable
+internal fun VoicePhrases() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        VoiceWords.sayable.forEach { (command, phrases) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    command.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(0.3f).alignByBaseline(),
+                )
+                Text(
+                    phrases.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.7f).alignByBaseline(),
+                )
+            }
+        }
+    }
+}
+
+private val VoiceCommand.label: String
+    get() = when (this) {
+        VoiceCommand.KEEP -> "Keep"
+        VoiceCommand.SKIP -> "Skip"
+        VoiceCommand.PAUSE -> "Pause"
+        VoiceCommand.PLAY -> "Play"
+        VoiceCommand.UNDO -> "Undo"
+        VoiceCommand.ADD_TIME -> "Short + time"
+        VoiceCommand.ADD_LONG_TIME -> "Long + time"
+    }
 
 /** Takes the swipe hint's place while voice commands are on: what can be said, what was just heard, or why the mic is off. */
 @Composable
