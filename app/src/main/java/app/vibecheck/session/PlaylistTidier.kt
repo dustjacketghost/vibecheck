@@ -8,6 +8,7 @@ import app.vibecheck.data.withKeptPlaces
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
+import app.vibecheck.spotify.SpotifyException
 import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -144,7 +145,11 @@ internal class PlaylistTidier(
                 d.removedFromPlaylist -> return
                 d.addedTo.isNotEmpty() ->
                     "Added ${d.entry.track.name} to ${names(d, d.addedTo)}, but couldn't remove it from ${playlist.name}: ${e.message}"
-                else -> "Couldn't update your playlists for ${d.entry.track.name}: ${e.message}"
+                else -> {
+                    // After a lost connection nobody knows whether the change went through. After a no from Spotify, it didn't.
+                    val stays = if (keepers != null && e is SpotifyException && e.status in 400..499) " It's still in ${playlist.name}." else ""
+                    "Couldn't update your playlists for ${d.entry.track.name}: ${e.message?.trimEnd('.')}.$stays"
+                }
             }
             Session.update { it.copy(lastAction = problem) }
         }
