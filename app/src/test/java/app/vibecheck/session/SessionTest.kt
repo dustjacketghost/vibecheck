@@ -382,8 +382,9 @@ class SessionTest {
         delay(2_500)
         assertEquals(song("a"), Session.ui.value.track?.uri, "it wasn't skipped yet")
         runner.send(Command.Keep)
-        eventually("a is kept") { Session.ui.value.kept }
-        assertEquals(song("a"), Session.ui.value.track?.uri)
+        playing("b")
+        assertEquals(listOf(song("a") to true), recent(), "a was kept, not skipped")
+        assertEquals(1, Session.ui.value.keptCount)
         stop(runner, result)
     }
 
