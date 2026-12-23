@@ -261,7 +261,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
             )
         } else {
-            VoiceBar(vm, voice)
+            VoiceButton(vm, voice)
         }
     }
 
