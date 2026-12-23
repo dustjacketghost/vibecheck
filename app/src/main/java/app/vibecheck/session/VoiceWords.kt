@@ -17,14 +17,16 @@ class VoicePhrase(val command: VoiceCommand, val words: String, misheard: String
  * "skip" or "and do" for "undo", so those count too, unless people really say them on their own.
  *
  * The spellings come from what the engine made of 25 computer voices, and were then tried on 39
- * others. The debug log shows what it makes of a real voice, for adding more.
+ * others. A few more come from debug logs, which show what it makes of a real voice.
+ *
+ * "Peep" is left out on purpose: it's what the engine writes for the phone's own vibration.
  */
 object VoiceWords {
     private val phrases = listOf(
         VoicePhrase(VoiceCommand.KEEP, "next", "ext, vexed, fixed, nexed, necks, nex, nets, ex, vex"),
-        VoicePhrase(VoiceCommand.KEEP, "love it", "labit, loved it, lovet, lover, levin"),
-        VoicePhrase(VoiceCommand.KEEP, "keep", "keeps, kept, heap, heaps, keap, yeap, eap, keith, peep, he bit, heapit"),
-        VoicePhrase(VoiceCommand.SKIP, "skip", "skips, skipped, skib, skiff, skit, gip, gib, ghip, give, gibbet, gipbet, gibbeth, tippet, tipid, gippet"),
+        VoicePhrase(VoiceCommand.KEEP, "love it", "labit, loved it, lovet, lover, levin, labe, labeth"),
+        VoicePhrase(VoiceCommand.KEEP, "keep", "keeps, kept, heap, heaps, keap, yeap, eap, keith, he bit, heapit"),
+        VoicePhrase(VoiceCommand.SKIP, "skip", "skips, skipped, skib, skiff, skit, skirt, a skip, a skiff, escap, gip, gib, ghip, give, gibbet, gipbet, gibbeth, tippet, tipid, gippet"),
         VoicePhrase(VoiceCommand.SKIP, "remove", "removed, removing, he move, he moved, i move, i moved, it moved, the move"),
         VoicePhrase(VoiceCommand.PAUSE, "hold on", "old on, all on, hold in, holding on"),
         VoicePhrase(VoiceCommand.PAUSE, "pause", "paused, paws, pas, oz, hawse, hawes, haws, puss, bos"),

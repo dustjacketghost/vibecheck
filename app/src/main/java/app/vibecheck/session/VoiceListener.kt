@@ -127,7 +127,6 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
         )
         var speech: Speech? = null
         var waitedFor: Pair<Int, String?>? = null
-        val openedAt = SystemClock.elapsedRealtime()
         try {
             if (mic.state != AudioRecord.STATE_INITIALIZED) {
                 DebugLog.e("The mic couldn't be opened")
@@ -150,6 +149,9 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
                     delay(RETRY_MS)
                     return
                 }
+                micMs += FRAME_MS
+                // The mic hears the phone vibrate, and the engine can take that for a word like "keep".
+                if (speech == null && Haptics.audible()) continue
                 val change = gate.next(frame, read)
                 if (change == SoundGate.Change.OPENED) {
                     val turn = turnNow()
@@ -177,7 +179,6 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
             delay(RETRY_MS)
         } finally {
             mic.release()
-            micMs += SystemClock.elapsedRealtime() - openedAt
         }
     }
 

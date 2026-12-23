@@ -34,6 +34,18 @@ class VoiceWordsTest {
         assertAsks(VoiceCommand.ADD_LONG_TIME, "EXTRY TIME", "EVE MORE")
     }
 
+    // These came from a real voice, in a debug log of 2026-12-23.
+    @Test fun commandsAsTheEngineHeardThemOnThePhone() {
+        assertAsks(VoiceCommand.KEEP, "LABE", "LABETH")
+        assertAsks(VoiceCommand.SKIP, "SKIFF", "A SKIFF", "SKIRT", "ESCAP")
+        assertAsks(VoiceCommand.UNDO, "UNDUE")
+    }
+
+    // The same log: what the engine made of the buzz when 5 seconds are left.
+    @Test fun theBuzzBeforeASkipDoesNothing() = assertNothing(
+        "PEE P", "PEEPY", "PEEPED", "HE PEEP", "PETE", "BEAD", "BED", "PED", "PITY", "MEET", "LEAVE", "LOVELY", "SIX", "MISS", "READ ME",
+    )
+
     @Test fun theScreenCanShowWhatWasSaid() = assertEquals("next", VoiceWords.hear("EXT")?.words)
 
     @Test fun aCommandInsideOrdinaryTalkDoesNothing() = assertNothing(

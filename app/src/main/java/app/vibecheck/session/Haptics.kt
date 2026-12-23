@@ -3,6 +3,7 @@ package app.vibecheck.session
 import android.content.Context
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -40,7 +41,10 @@ enum class Haptic(vararg val pulses: Pulse) {
     /** Pause, play and add time. */
     TICK(softTick),
     /** Two slow buzzes shortly before a song is skipped. */
-    NUDGE(Pulse(1f, 180), Pulse(1f, 180, gapMs = 140)),
+    NUDGE(Pulse(1f, 180), Pulse(1f, 180, gapMs = 140));
+
+    /** The longest it can take, at the strength that buzzes for longest. */
+    val longestMs = pulses.sumOf { it.gapMs + (it.ms * HapticStrength.STRONG.lengthScale).toLong() }
 }
 
 /** Plays vibrations at the strength picked in Settings. */
@@ -61,6 +65,7 @@ class Haptics(context: Context) {
         // Android only lets an app that isn't on screen vibrate for alerts, so the nudge counts as one.
         // Everything else is touch feedback.
         val alert = haptic == Haptic.NUDGE
+        quietAt = SystemClock.elapsedRealtime() + haptic.longestMs + SETTLE_MS
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val usage = if (alert) VibrationAttributes.USAGE_NOTIFICATION else VibrationAttributes.USAGE_TOUCH
             vibrator.vibrate(effect, VibrationAttributes.createForUsage(usage))
@@ -96,5 +101,16 @@ class Haptics(context: Context) {
             listOf(0, level)
         }
         return VibrationEffect.createWaveform(timings.toLongArray(), amplitudes.toIntArray(), -1)
+    }
+
+    companion object {
+        /** For the motor to stop, and for the mic to pass on the last of the sound. */
+        private const val SETTLE_MS = 250L
+
+        /** When VibeCheck's last vibration can't be heard anymore, on the clock that counts from when the phone started. */
+        @Volatile private var quietAt = 0L
+
+        /** True while the phone's mic can hear VibeCheck's own vibration. */
+        fun audible() = SystemClock.elapsedRealtime() < quietAt
     }
 }
