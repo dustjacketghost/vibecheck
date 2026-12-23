@@ -90,6 +90,7 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
             SettingsTab.LISTENING -> TabColumn {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsCard { ListenControls(vm) }
+                    SettingsCard { VoiceControls(vm) }
                     SettingsCard { VibrationControls(vm) }
                 }
             }
@@ -103,6 +104,22 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
             SettingsTab.APP -> AppTab(vm, listening, onShowHistory)
         }
     }
+}
+
+/** Voice commands, what can be said, and the tones that answer. */
+@Composable
+private fun VoiceControls(vm: MainViewModel) {
+    VoiceSwitch(vm, "Say a phrase by itself while you listen. What you say stays on the phone.")
+    HorizontalDivider()
+    VoicePhrases()
+    HorizontalDivider()
+    SwitchRow(
+        "Tones",
+        "A rising tone for kept, a falling one for discarded.",
+        vm.voiceTones,
+        vm::updateVoiceTones,
+        enabled = vm.voiceCommands,
+    )
 }
 
 /** How strong vibrations are, and the buzz before a skip. */
@@ -188,7 +205,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)

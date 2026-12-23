@@ -12,6 +12,7 @@ import app.vibecheck.data.SongHistory
 import app.vibecheck.data.ListenStats
 import app.vibecheck.session.Covers
 import app.vibecheck.session.Session
+import app.vibecheck.session.SessionService
 import app.vibecheck.ui.VibeCheckApp
 import app.vibecheck.ui.VibeTheme
 import app.vibecheck.widget.VibeCheckWidget
@@ -45,6 +46,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleLoginRedirect(intent)
         handleListen(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Android only lets the mic be turned on while VibeCheck is on the screen. A session started
+        // from the car, or a mic permission given in Android's settings, gets its voice commands now.
+        SessionService.refreshVoice(this)
     }
 
     /** The widget's Listen button opens VibeCheck this way, to start the default playlist. */

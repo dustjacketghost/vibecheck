@@ -115,6 +115,7 @@ sealed interface Command {
         get() = when (this) {
             Keep, is KeepIn, SkipNow, TogglePause, is AddTime -> true
             is Choosing -> on
+            WaitForVoice -> true
             Undo, is UndoOne, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
         }
 
@@ -127,6 +128,8 @@ sealed interface Command {
     data class KeepIn(val position: Int, val places: List<Playlist>) : Command
     /** That list was opened or closed. The countdown waits while it's open, and the music plays on. */
     data class Choosing(val on: Boolean) : Command
+    /** Someone started talking, so a song about to be skipped waits a few seconds in case it's a command. */
+    data object WaitForVoice : Command
     data object SkipNow : Command
     data object Undo : Command
     /**
