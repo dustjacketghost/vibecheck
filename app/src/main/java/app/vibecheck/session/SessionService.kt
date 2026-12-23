@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -51,6 +53,8 @@ class SessionService : Service() {
     /** True once Stop is pressed, so a car doesn't show the end of the session as a problem. */
     private var stopPressed = false
     private lateinit var mediaCard: MediaCard
+    private var voice: VoiceListener? = null
+    private var batteryLog: BatteryLog? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -102,6 +106,7 @@ class SessionService : Service() {
             ACTION_SKIP -> Session.send(Command.SkipNow)
             ACTION_UNDO -> Session.send(Command.Undo)
             ACTION_STOP -> stopSession()
+            ACTION_VOICE -> updateVoice()
         }
         if (runJob?.isActive != true && !finishing && intent?.action != ACTION_START) stopSelf()
         return START_NOT_STICKY
@@ -127,6 +132,8 @@ class SessionService : Service() {
             startPercent = prefs.startPercent,
         )
         Session.runner = runner
+        batteryLog = BatteryLog(this)
+        updateVoice()
         runJob = scope.launch {
             val message = runner.run()
             finish(runner, message)
@@ -178,6 +185,7 @@ class SessionService : Service() {
         if (Session.runner !== runner) return
         DebugLog.i("Session ended: $message")
         Session.runner = null
+        endVoice()
         Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message, recent = emptyList()) }
         // The song's card and its buttons go away now.
         mediaCard.ended(problem = message.takeUnless { stopPressed })
@@ -218,6 +226,7 @@ class SessionService : Service() {
         scope.cancel()
         releaseWakeLock()
         Session.runner = null
+        endVoice()
         if (Session.ui.value.running) {
             Session.update { it.copy(running = false, secondsLeft = null) }
             mediaCard.ended(problem = null)
@@ -234,6 +243,62 @@ class SessionService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+    }
+
+    /** Starts or stops listening for voice commands, to match the switch in Settings. */
+    private fun updateVoice() {
+        val wanted = Session.runner != null && Prefs(this).voiceCommands
+        if (!wanted) {
+            if (voice != null) {
+                stopVoice()
+                goForeground()
+            }
+            Voice.current.value = VoiceState()
+            return
+        }
+        // Already listening, or waiting to.
+        if (voice != null && Voice.state.value.mode != VoiceState.Mode.PROBLEM) return
+        stopVoice()
+        val problem = Voice.problem(this) ?: micProblem()
+        if (problem != null || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            DebugLog.e("Voice commands can't start: $problem")
+            Voice.current.value = VoiceState(VoiceState.Mode.PROBLEM, problem)
+            return
+        }
+        voice = VoiceListener(this, scope).also { it.start() }
+    }
+
+    /** Tells Android this service uses the mic. It only agrees while VibeCheck is on the screen. */
+    private fun micProblem(): String? {
+        // Before Android 11, any service that shows a notification may use it.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        return try {
+            startForeground(NOTIFICATION_ID, buildNotification(Session.ui.value), type)
+            null
+        } catch (e: SecurityException) {
+            DebugLog.e("Android didn't allow the mic", e)
+            "Open VibeCheck once to turn the mic on."
+        } catch (e: IllegalStateException) {
+            DebugLog.e("Android didn't allow the mic", e)
+            "Open VibeCheck once to turn the mic on."
+        }
+    }
+
+    private fun stopVoice() {
+        val listener = voice ?: return
+        voice = null
+        listener.stop()
+        DebugLog.i(listener.summary())
+    }
+
+    /** The session is over: the mic goes off and the battery is noted. */
+    private fun endVoice() {
+        stopVoice()
+        Voice.current.value = VoiceState()
+        batteryLog?.ended("Voice commands were ${if (Prefs(this).voiceCommands) "on" else "off"}.")
+        batteryLog = null
     }
 
     private fun buildNotification(ui: SessionUi): Notification {
@@ -314,6 +379,7 @@ class SessionService : Service() {
         const val ACTION_SKIP = "app.vibecheck.SKIP"
         const val ACTION_UNDO = "app.vibecheck.UNDO"
         const val ACTION_STOP = "app.vibecheck.STOP"
+        private const val ACTION_VOICE = "app.vibecheck.VOICE"
 
         /** What the buttons in the notification and widget send here. */
         fun buttonIntent(context: Context, action: String): PendingIntent =
@@ -334,6 +400,12 @@ class SessionService : Service() {
             Session.pending = config
             val intent = Intent(context, SessionService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Has the session playing now, if there is one, turn voice commands on or off as set in Settings. */
+        fun refreshVoice(context: Context) {
+            if (Session.runner == null) return
+            context.startService(Intent(context, SessionService::class.java).setAction(ACTION_VOICE))
         }
 
         fun stop(context: Context) {

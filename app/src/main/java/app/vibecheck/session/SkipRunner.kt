@@ -314,6 +314,10 @@ class SkipRunner(
             choosing(command.on)
             return null
         }
+        if (command is Command.WaitForVoice) {
+            if (isCountingDown()) deadline = maxOf(deadline, now() + VOICE_WAIT_MS)
+            return null
+        }
         if (command is Command.KeepIn) {
             // Picked for a song that has ended by itself meanwhile.
             if (command.position != index + 1) return null
@@ -346,7 +350,7 @@ class SkipRunner(
                 }
                 Command.SkipNow -> finished = skip()
                 Command.Undo, is Command.UndoOne, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
-                is Command.Choosing, Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
+                is Command.Choosing, Command.WaitForVoice, Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
             }
             Unit
         }
@@ -1063,6 +1067,8 @@ class SkipRunner(
         val TITLE_EXTRAS = Regex("""\s*[(\[].*?[)\]]|\s+-\s.*$""")
         const val SKIP_TIMEOUT_MS = 8_000L
         const val MIN_AFTER_RESUME_MS = 3_000L
+        /** The least time a song has left after someone starts talking, in case it's a command. */
+        const val VOICE_WAIT_MS = 4_000L
         /** How long before a skip the nudge comes. */
         const val NUDGE_MS = 5_000L
         const val MAX_PAUSE_MS = 30 * 60_000L

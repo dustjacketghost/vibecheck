@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.IOException
+import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -27,7 +30,9 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.43"
+        versionName = "0.2.46"
+        // Leaves out the speech engine's code for old 32-bit phones.
+        ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -43,6 +48,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // For the pretend phone that the build check runs.
+            ndk { abiFilters += "x86_64" }
+        }
         release {
             // The code shrinker (R8) leaves out code and pictures the app never uses, which makes
             // the APK smaller. Its rules are in proguard-rules.pro.
@@ -56,6 +65,15 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // Squeezes the speech engine inside the APK, which makes updates a smaller download.
+            useLegacyPackaging = true
+            // Ways to use it from other languages, which VibeCheck doesn't need.
+            excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+        }
     }
 
     buildFeatures {
@@ -81,7 +99,92 @@ kotlin {
     }
 }
 
+// ---------- The speech engine for voice commands ----------
+//
+// sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx, Apache 2.0) isn't in the usual library
+// stores, so the build downloads it and its English model from the project's own releases. Each
+// file has to match the fingerprint written here, so a file that was swapped can't get in.
+
+/** Downloads one file and checks its fingerprint. */
+abstract class Download : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:OutputFile abstract val file: RegularFileProperty
+
+    @TaskAction fun download() {
+        val out = file.get().asFile
+        var lastProblem: Exception? = null
+        repeat(3) {
+            try {
+                URI(url.get()).toURL().openStream().use { from -> out.outputStream().use { from.copyTo(it) } }
+                val digest = MessageDigest.getInstance("SHA-256")
+                out.inputStream().use { from ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) {
+                        val read = from.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                val found = digest.digest().joinToString("") { "%02x".format(it) }
+                if (found == sha256.get()) return
+                out.delete()
+                throw GradleException("${url.get()} has the fingerprint $found, not ${sha256.get()}")
+            } catch (e: IOException) {
+                lastProblem = e
+            }
+        }
+        throw GradleException("Couldn't download ${url.get()}", lastProblem)
+    }
+}
+
+/** Takes the four files the app needs out of the model's archive. */
+abstract class UnpackVoiceModel : DefaultTask() {
+    @get:InputFile abstract val archive: RegularFileProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @get:Inject abstract val archives: ArchiveOperations
+    @get:Inject abstract val files: FileSystemOperations
+
+    @TaskAction fun unpack() {
+        val names = mapOf(
+            "encoder-epoch-99-avg-1.int8.onnx" to "encoder.onnx",
+            "decoder-epoch-99-avg-1.onnx" to "decoder.onnx",
+            "joiner-epoch-99-avg-1.int8.onnx" to "joiner.onnx",
+            "tokens.txt" to "tokens.txt",
+        )
+        files.sync {
+            from(archives.tarTree(archives.bzip2(archive.get().asFile))) {
+                include { it.isDirectory || it.name in names }
+                eachFile { path = "voice/${names.getValue(name)}" }
+            }
+            includeEmptyDirs = false
+            into(assets)
+        }
+        check(names.values.all { assets.file("voice/$it").get().asFile.exists() }) { "The voice model's archive is missing files" }
+    }
+}
+
+val sherpaReleases = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+val downloadSpeechEngine = tasks.register<Download>("downloadSpeechEngine") {
+    url = "$sherpaReleases/v2.0.4/sherpa-onnx-2.0.4.aar"
+    sha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
+    file = layout.buildDirectory.file("speech/sherpa-onnx-2.0.4.aar")
+}
+val downloadVoiceModel = tasks.register<Download>("downloadVoiceModel") {
+    url = "$sherpaReleases/asr-models/sherpa-onnx-zipformer-small-en-2023-06-26.tar.bz2"
+    sha256 = "c8bff1091c26c49731cddbcd60ef18061142ea11523df1b73bf1b14451b9c15e"
+    file = layout.buildDirectory.file("speech/zipformer-small-en.tar.bz2")
+}
+val unpackVoiceModel = tasks.register<UnpackVoiceModel>("unpackVoiceModel") {
+    archive = downloadVoiceModel.flatMap { it.file }
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(unpackVoiceModel, UnpackVoiceModel::assets)
+}
+
 dependencies {
+    // Voice commands: the speech engine, downloaded above.
+    implementation(files(downloadSpeechEngine.flatMap { it.file }))
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")

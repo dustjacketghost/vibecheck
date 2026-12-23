@@ -371,6 +371,33 @@ class SessionTest {
         stop(runner, result)
     }
 
+    // ---------- Voice commands ----------
+
+    @Test fun aSongAboutToBeSkippedWaitsForTheCommand() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null, listenMs = 4_000)
+        playing("a")
+        eventually("nearly out of time") { (Session.ui.value.secondsLeft ?: 9) <= 1 }
+        runner.send(Command.WaitForVoice)
+        delay(2_500)
+        assertEquals(song("a"), Session.ui.value.track?.uri, "it wasn't skipped yet")
+        runner.send(Command.Keep)
+        playing("b")
+        assertEquals(listOf(song("a") to true), recent(), "a was kept, not skipped")
+        assertEquals(1, Session.ui.value.keptCount)
+        stop(runner, result)
+    }
+
+    @Test fun waitingForACommandNeverTakesTimeAway() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null, listenMs = 60_000)
+        playing("a")
+        runner.send(Command.WaitForVoice)
+        delay(1_500)
+        assertTrue((Session.ui.value.secondsLeft ?: 0) > 50, "left: ${Session.ui.value.secondsLeft}")
+        stop(runner, result)
+    }
+
     // ---------- Clean-up off ----------
 
     @Test fun withCleanUpOffNoPlaylistChanges() = runBlocking {

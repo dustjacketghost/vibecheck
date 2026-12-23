@@ -74,6 +74,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var nudgeBeforeSkip by mutableStateOf(prefs.nudgeBeforeSkip)
         private set
     private val haptics = Haptics(app)
+    var voiceCommands by mutableStateOf(prefs.voiceCommands)
+        private set
+    var voiceTones by mutableStateOf(prefs.voiceTones)
+        private set
     var accent by mutableStateOf(Accent.fromName(prefs.accent))
         private set
 
@@ -353,6 +357,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         keepScreenOn = KeepScreenOn.fromName(prefs.keepScreenOn)
         hapticStrength = HapticStrength.fromName(prefs.hapticStrength)
         nudgeBeforeSkip = prefs.nudgeBeforeSkip
+        voiceTones = prefs.voiceTones
         accent = Accent.fromName(prefs.accent)
         sortOrder = SortOrder.fromName(prefs.sortOrder)
         defaultPlaylistId = prefs.defaultPlaylistId
@@ -467,6 +472,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         nudgeBeforeSkip = on
         prefs.nudgeBeforeSkip = on
         if (on) haptics.play(Haptic.NUDGE)
+    }
+
+    /** Turns voice commands on or off, for the session playing now too. */
+    fun updateVoiceCommands(on: Boolean) {
+        voiceCommands = on
+        prefs.voiceCommands = on
+        SessionService.refreshVoice(getApplication<Application>())
+    }
+
+    fun updateVoiceTones(on: Boolean) {
+        voiceTones = on
+        prefs.voiceTones = on
     }
 
     fun updateExtraSeconds(seconds: Int) {

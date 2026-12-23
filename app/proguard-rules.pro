@@ -6,3 +6,6 @@
 
 # Keeps file names and line numbers in error reports.
 -keepattributes SourceFile,LineNumberTable
+
+# The speech engine's native part finds these classes and their fields by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

@@ -16,6 +16,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Backups:** in Settings, under App, **Save a backup** writes your History, Stats, settings and which songs you still have to hear to one file, which you keep wherever you like: Downloads, Google Drive, another phone. **Restore from a backup** reads such a file back in and asks before it replaces anything. Your Spotify sign-in is never in the file, nothing changes in Spotify, and a restore never switches clean-up on.
 - **Switch playlists from Home:** the pill under Listen shows the playlist it plays, how many songs that has and where kept songs go. Tap it for a list of your playlists, the ones you played last first, and pick another. Nothing starts until you press Listen. If clean-up is on, it applies to the playlist you pick too, as long as it's one you can edit.
 - **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. The home screen shows how many are done and how many are left, and **Start over** lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
+- **Voice commands (optional):** turn them on in the listening page's quick settings (or in Settings, on the Listening tab), then say one of these by itself while you listen: **next**, **love it** or **keep** to keep the song; **skip** or **remove** to skip it; **hold on** or **pause**; **continue**, **resume** or **play**; **go back** or **undo**; **more time**, **a bit more** or **a little longer** for the short add-time button; **much more**, **even more** or **extra time** for the long one. Words inside a longer sentence don't count, but saying "next" to someone nearby does. A rising tone means kept and a falling one means discarded, and the music dips while they play. A voice skip does what the Skip button does, clean-up included. It uses the phone's own mic, so keep the phone within earshot. The mic is off during calls, and while music plays from the phone's speaker.
 - **Keep** stops the countdown so the song plays through.
 - **Skip now** moves on right away.
 - It keeps working with the screen off. On Android 13 and later, VibeCheck gets its own card in the media controls at the top of the notification shade and on the lock screen: album art, the countdown as the progress bar, a big **Pause** button, **Keep** on the left, **Skip** on the right, and **Stop** and **Undo** next to them. Spotify's own card stays too; swipe sideways between them. On older Android versions it's a notification with Keep, Pause and Skip buttons.
@@ -96,6 +97,7 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 - Your list of playlists and each playlist's songs are saved on the phone, so Listen starts without loading them from Spotify again. The list of playlists refreshes in the background once a day and when you open Settings or the list on Home, and **Reload playlists** in Settings gets it right away.
 - A foreground service and a partial wake lock keep the timer running while the screen is off. Both are released when the session ends.
 - Genres in Stats come from [MusicBrainz](https://musicbrainz.org), a free music database, because Spotify no longer shares them. VibeCheck sends it only the Spotify links of the artists you've heard, one request a second, and saves the answers on your phone.
+- Voice commands use [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), a free speech engine packed into the app, with its small English model (both Apache 2.0). What you say isn't sent anywhere, and no sound is saved. The engine only runs after someone says something short, to save battery. The debug log notes the commands, and any word or two that sounded a bit like one. It also notes the battery level when a session starts and ends.
 - If Spotify moves away from the playlist, for example because the playlist ended or you started something else, VibeCheck stops on its own.
 
 ## Project layout
@@ -124,6 +126,10 @@ app/src/main/java/app/vibecheck/
 ├── session/ListenPlan.kt      What Listen starts, or why it can't yet
 ├── session/CarService.kt      What Android Auto shows before a song plays
 ├── session/MediaCard.kt       The media controls on the phone and in the car
+├── session/VoiceListener.kt   Voice commands: the mic, and what each command does
+├── session/SpeechEngine.kt    Turns speech into text, on the phone
+├── session/SoundGate.kt       Tells talking from a quiet room
+├── session/VoiceWords.kt      Finds "next", "skip" and the like in what was said
 ├── update/Updater.kt          Finding and installing new versions
 ├── widget/VibeCheckWidget.kt  The home-screen widget
 ├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
@@ -140,7 +146,8 @@ app/src/test/java/app/vibecheck/
 └── data/BackupFileTest.kt     A backup gives back what went in, and turns away a damaged file
 
 app/src/androidTest/java/app/vibecheck/
-└── session/CarServiceTest.kt  Connects the way a car does, on the build check's pretend phone
+├── session/CarServiceTest.kt  Connects the way a car does, on the build check's pretend phone
+└── session/SpeechEngineTest.kt  Plays spoken commands to the packed speech engine
 ```
 
 ### Automatic tests
