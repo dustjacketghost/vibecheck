@@ -203,10 +203,13 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
 
 /** A small square with the brand fade and headphones, standing in for playlist art. */
 @Composable
-internal fun PlaylistThumb(icon: androidx.compose.ui.graphics.vector.ImageVector = Lucide.Headphones) {
+internal fun PlaylistThumb(
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Lucide.Headphones,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(8.dp),
+) {
     val accent = LocalAccent.current
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(accent.gradient),
+        Modifier.size(44.dp).clip(shape).background(accent.gradient),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = accent.onGradient, modifier = Modifier.size(20.dp))

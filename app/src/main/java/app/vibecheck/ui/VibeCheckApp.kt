@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -75,7 +74,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -295,6 +293,8 @@ private fun HomeScreen(
     val context = LocalContext.current
     var waitingToStart by remember { mutableStateOf<SessionConfig?>(null) }
     var confirmStartOver by remember { mutableStateOf(false) }
+    // Whether the list of playlists to listen to is open.
+    var choosing by rememberSaveable { mutableStateOf(false) }
 
     // Ask for notification permission (Android 13+) so the Keep / Pause / Skip buttons show up.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -341,6 +341,7 @@ private fun HomeScreen(
         if (!listening) {
             vm.refreshHeardCount()
             vm.refreshSongCount()
+            vm.refreshLastHeard()
         }
     }
     if (page == Page.SETTINGS) {
@@ -353,7 +354,6 @@ private fun HomeScreen(
     }
     BackHandler(enabled = listening, onBack = onOpenSong)
 
-    val colors = MaterialTheme.colorScheme
     val accent = LocalAccent.current
     // The logo and pills sit in the middle of the screen, and scroll if the update bar pushes them down.
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -390,48 +390,9 @@ private fun HomeScreen(
                     )
                 }
             }
-            val playlist = vm.defaultPlaylist
-            Text(
-                when {
-                    listening -> session.playlist?.name.orEmpty() +
-                        if (session.position > 0 && session.total > 0) " · ${session.position} of ${session.total}" else ""
-                    playlist != null -> "${playlist.name} · ${playlist.trackCount} songs"
-                    vm.defaultPlaylistName != null -> vm.defaultPlaylistName!!
-                    else -> "Pick a playlist in Settings"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-            if (!listening && playlist != null && vm.heardCount > 0) {
-                StillToHear(done = vm.heardCount, total = playlist.trackCount, onStartOver = { confirmStartOver = true })
-            }
-            // Whether Listen will tidy the playlist, so it's clear before starting. Tap to change it.
-            val cleanUpStatus = when {
-                // The session goes by the settings it started with, so the ones for next time could mislead here.
-                listening || playlist == null -> null
-                !vm.cleanUp -> "Clean-up off"
-                !vm.canEdit(playlist) -> "Clean-up off for this playlist (it isn't yours)"
-                else -> vm.keepersFor(playlist)?.let { "Clean-up on · kept songs go to ${it.name}" } ?: "Clean-up on · pick where kept songs go"
-            }
-            if (cleanUpStatus != null) {
-                Text(
-                    cleanUpStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (vm.cleanUp) colors.primary else colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onOpenPage(Page.SETTINGS) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+            PlaylistPill(vm, session, onOpenList = { choosing = true }, onStartOver = { confirmStartOver = true })
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HomePill("Stats", Lucide.Stats, Modifier.weight(1f)) { onOpenPage(Page.STATS) }
                 HomePill("Settings", Lucide.Settings, Modifier.weight(1f)) { onOpenPage(Page.SETTINGS) }
@@ -441,6 +402,17 @@ private fun HomeScreen(
     }
     }
 
+    if (choosing) {
+        ListenToSheet(
+            vm,
+            listening,
+            onOpenSettings = {
+                choosing = false
+                onOpenPage(Page.SETTINGS)
+            },
+            onDismiss = { choosing = false },
+        )
+    }
     if (confirmStartOver) {
         AlertDialog(
             onDismissRequest = { confirmStartOver = false },
@@ -460,40 +432,6 @@ private fun HomeScreen(
             },
             dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
         )
-    }
-}
-
-/**
- * Under Listen: how many songs of the playlist you've already kept or skipped, which Listen
- * leaves out, and Start over, which lets them all play again.
- */
-@Composable
-private fun StillToHear(done: Int, total: Int, onStartOver: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val left = (total - done).coerceAtLeast(0)
-    val share = if (total > 0) (done.toFloat() / total).coerceIn(0.02f, 1f) else 1f
-    Column(Modifier.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth(0.7f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceVariant)) {
-            Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(LocalAccent.current.gradient))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "%,d done · %,d still to hear ·".format(done, left),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-            )
-            Text(
-                "Start over",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onStartOver)
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-            )
-        }
     }
 }
 
