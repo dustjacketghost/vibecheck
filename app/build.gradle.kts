@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.IOException
+import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -113,8 +116,8 @@ abstract class Download : DefaultTask() {
         var lastProblem: Exception? = null
         repeat(3) {
             try {
-                java.net.URI(url.get()).toURL().openStream().use { from -> out.outputStream().use { from.copyTo(it) } }
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                URI(url.get()).toURL().openStream().use { from -> out.outputStream().use { from.copyTo(it) } }
+                val digest = MessageDigest.getInstance("SHA-256")
                 out.inputStream().use { from ->
                     val buffer = ByteArray(1 shl 16)
                     while (true) {
@@ -127,7 +130,7 @@ abstract class Download : DefaultTask() {
                 if (found == sha256.get()) return
                 out.delete()
                 throw GradleException("${url.get()} has the fingerprint $found, not ${sha256.get()}")
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 lastProblem = e
             }
         }
