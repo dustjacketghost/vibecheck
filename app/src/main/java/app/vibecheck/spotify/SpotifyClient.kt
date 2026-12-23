@@ -97,6 +97,8 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
         // Spotify doesn't always send a new refresh token. When it does, the old one stops working.
         json.str("refresh_token")?.let { prefs.refreshToken = it }
         prefs.expiresAtMs = System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000
+        // Only the names of the permissions, to tell a missing one from a refusal by mistake.
+        json.str("scope")?.let { DebugLog.i("Spotify access renewed, with permissions: $it") }
     }
 
     // ---------- Library and playlists ----------
@@ -455,6 +457,12 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
                 code == 429 && error.reason != "QUOTA_EXCEEDED" && attempt < 3 && (retryAfter ?: 0L) <= 30L ->
                     delay((retryAfter ?: 2L) * 1000L)
                 code >= 500 && attempt < 3 -> delay(1000L * attempt)
+                // Now and then Spotify says a permission is missing when it isn't, and takes the same
+                // request seconds later. The last try also gets a new access token, in case it's that.
+                error.reason == SCOPE_REFUSED && attempt < 3 -> {
+                    delay(1000L * attempt)
+                    if (attempt == 2) forceRefresh = true
+                }
                 else -> throw error
             }
         }
@@ -474,7 +482,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
             code == 403 -> "Spotify refused that request" + (raw?.let { ": $it" } ?: ".")
             else -> raw ?: "Spotify error ($code)."
         }
-        return SpotifyException(code, reason, message, retryAfter)
+        return SpotifyException(code, if (isScopeRefusal(code, raw)) SCOPE_REFUSED else reason, message, retryAfter)
     }
 
     companion object {
@@ -498,6 +506,12 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
             }
     }
 }
+
+/** The [SpotifyException.reason] of a request refused because a permission is missing, or so Spotify says. */
+internal const val SCOPE_REFUSED = "SCOPE_REFUSED"
+
+internal fun isScopeRefusal(status: Int, message: String?) =
+    status == 403 && message?.contains("client scope", ignoreCase = true) == true
 
 /** Like optString, but gives null instead of "" or "null" for missing values. */
 internal fun JSONObject.str(key: String): String? =

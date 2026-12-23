@@ -323,6 +323,31 @@ class SessionTest {
         stop(runner, result)
     }
 
+    @Test fun aSkipSpotifyRefusesSaysTheSongIsStillThere() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.locked += "src"
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+        assertEquals(
+            "Couldn't update your playlists for Song a: You can't change that playlist. It's still in Source.",
+            Session.ui.value.lastAction,
+        )
+        stop(runner, result)
+    }
+
+    @Test fun aSkipLostWithTheConnectionDoesntClaimToKnowWhereTheSongIs() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.failNext["removeFromPlaylist"] = 1
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        val said = Session.ui.value.lastAction.orEmpty()
+        assertTrue("Couldn't reach Spotify" in said && "still in" !in said, said)
+        stop(runner, result)
+    }
+
     @Test fun undoTakesTheSongOutOfTheOtherPlacesWhenOneRefuses() = runBlocking {
         spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
         spotify.playlists["keep"] = mutableListOf()
