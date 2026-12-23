@@ -63,8 +63,6 @@ import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
 import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.SortOrder
-import app.vibecheck.session.SpeechEngine
-import app.vibecheck.session.Voice
 import app.vibecheck.spotify.Playlist
 import kotlinx.coroutines.launch
 
@@ -108,27 +106,22 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
     }
 }
 
-/** Voice commands. Turning them on asks for the microphone the first time. */
+/** Voice commands, what can be said, and the tones that answer. */
 @Composable
 private fun VoiceControls(vm: MainViewModel) {
-    val context = LocalContext.current
-    // Shown once the mic is allowed, because that's asked for when the switch is turned on.
-    val problem = if (Voice.hasPermission(context) || !SpeechEngine.fitsThisPhone) Voice.problem(context) else null
-    SwitchRow(
-        "Voice commands",
-        problem ?: "While you listen, say one of these by itself:\n" +
-            "Keep: “next”, “love it” or “keep”\nSkip: “skip” or “remove”\nPause: “hold on” or “pause”\nPlay: “continue”, “resume” or “play”\nUndo: “go back” or “undo”\n" +
+    VoiceSwitch(
+        vm,
+        "While you listen, say one of these by itself:\n" +
+            "Keep: “next”, “love it” or “keep”\nSkip: “skip” or “remove”\nPause: “hold on” or “pause”\n" +
+            "Play: “continue”, “resume” or “play”\nUndo: “go back” or “undo”\n" +
             "The phone's mic stays on during a session, and nothing you say leaves the phone.",
-        vm.voiceCommands && problem == null,
-        rememberVoiceSwitch(vm),
-        enabled = problem == null,
     )
     SwitchRow(
         "Tones for voice commands",
         "A rising tone for kept, a falling one for discarded. The music dips while they play.",
         vm.voiceTones,
         vm::updateVoiceTones,
-        enabled = vm.voiceCommands && problem == null,
+        enabled = vm.voiceCommands,
     )
 }
 
@@ -215,7 +208,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)

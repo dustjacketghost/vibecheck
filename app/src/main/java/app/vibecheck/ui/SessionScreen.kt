@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -89,8 +91,8 @@ import app.vibecheck.session.RecentChoice
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
 import app.vibecheck.session.SessionUi
-import app.vibecheck.session.SpeechEngine
 import app.vibecheck.session.Voice
+import app.vibecheck.session.VoiceState
 import app.vibecheck.spotify.Track
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -252,7 +254,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
             }
         }
         val voice by Voice.state.collectAsStateWithLifecycle()
-        if (!SpeechEngine.fitsThisPhone) {
+        if (voice.mode == VoiceState.Mode.OFF) {
             Text(
                 "Swipe right to keep, left to skip",
                 style = MaterialTheme.typography.bodyMedium,
@@ -261,7 +263,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
             )
         } else {
-            VoiceButton(vm, voice)
+            VoiceLine(voice)
         }
     }
 
@@ -308,7 +310,13 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
 
     if (showQuickSettings) {
         ModalBottomSheet(onDismissRequest = { showQuickSettings = false }) {
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                // On a small phone, or with large text, there's more here than fits.
+                Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VoiceSwitch(vm, "Say “next” to keep, or “skip”. The other words are in Settings.")
+                HorizontalDivider()
                 ListenSettings(vm)
                 Text(
                     "Changes apply to the song playing now. A new start point jumps the song there and restarts its countdown.",
