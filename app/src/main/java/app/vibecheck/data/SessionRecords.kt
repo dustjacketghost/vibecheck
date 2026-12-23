@@ -12,8 +12,8 @@ interface HistoryLog {
     /** Marks an item as taken out of its playlist from [position], or as back in it when [position] is null. */
     suspend fun setRemoved(time: Long, position: Int?)
 
-    /** Notes whether keeping the song added it to the kept-songs playlist, or it was there already. */
-    suspend fun setKeepAdded(time: Long, added: Boolean)
+    /** Notes the places a kept song is in now, and for each whether the keep added it or it was there already. */
+    suspend fun setKeptIn(time: Long, places: List<KeptPlace>)
 }
 
 /** Where a listening session saves what Stats counts. The app's own is [ListenStats]. */

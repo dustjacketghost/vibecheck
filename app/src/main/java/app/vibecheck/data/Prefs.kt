@@ -173,6 +173,22 @@ class Prefs(context: Context) {
         get() = sp.getString("keepers_id", null)
         set(value) = sp.edit(commit = true) { putString("keepers_id", value) }
 
+    /** Whether holding Keep opens a list of playlists to keep the song in. */
+    var holdKeep: Boolean
+        get() = sp.getBoolean("hold_keep", true)
+        set(value) = sp.edit { putBoolean("hold_keep", value) }
+
+    /**
+     * The playlists last picked from that list, newest first, and when (milliseconds since 1970),
+     * so they can be shown at the top.
+     */
+    var keptInLately: List<Pair<String, Long>>
+        get() = sp.getString("kept_in_lately", null).orEmpty().split(' ').mapNotNull { one ->
+            val time = one.substringAfterLast(':', "").toLongOrNull() ?: return@mapNotNull null
+            one.substringBeforeLast(':') to time
+        }
+        set(value) = sp.edit { putString("kept_in_lately", value.joinToString(" ") { (id, time) -> "$id:$time" }) }
+
     /** When VibeCheck last looked for an update (milliseconds since 1970). */
     var lastUpdateCheck: Long
         get() = sp.getLong(KEY_UPDATE_CHECK, 0L)
@@ -290,9 +306,9 @@ class Prefs(context: Context) {
         )
         val BACKED_UP_TEXTS = listOf(
             KEY_SORT, "accent", "haptic_strength", "history_view", "stats_tab", "stats_period",
-            "default_playlist", "default_playlist_name", "keepers_id",
+            "default_playlist", "default_playlist_name", "keepers_id", "kept_in_lately",
         )
-        val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", KEY_CLEAN_UP, "genres_from_musicbrainz")
+        val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", "hold_keep", KEY_CLEAN_UP, "genres_from_musicbrainz")
         val BACKED_UP_LISTS = listOf("hidden_stats")
     }
 }

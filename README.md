@@ -11,6 +11,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Keep history:** in Settings, on the App tab, limit History by age, number of songs or size (1, 5 or 20 MB). The oldest songs drop off first, and it asks before removing any when you pick a new limit. Nothing changes in Spotify.
 - **Vibration:** Keep, Skip, Undo, Pause, add time and swiping each have their own feel. Pick Off, Light, Medium or Strong in Settings, and turn on a nudge that buzzes 5 seconds before a song is skipped.
 - **Take back an earlier song:** hold **Undo** on the listening page to see your last five keeps and skips, and tap **Undo** beside the one you want. That song goes back to how it was, and the music keeps playing where it is. The session remembers its last ten, so an older one moves up as you take one back. A plain tap on Undo works as before.
+- **Keep a song in other playlists:** hold **Keep** on the listening page and tick where that one song goes: one playlist or several, Liked Songs included. The countdown waits while the list is open. With clean-up on, the usual place starts ticked, and the song leaves the playlist once it's in every place you ticked. With clean-up off, it's only added. Undo takes it out again. A plain tap on Keep works as before, and a switch in Settings, on the Playlist tab, turns the list off.
 - **Backups:** in Settings, under App, **Save a backup** writes your History, Stats, settings and which songs you still have to hear to one file, which you keep wherever you like: Downloads, Google Drive, another phone. **Restore from a backup** reads such a file back in and asks before it replaces anything. Your Spotify sign-in is never in the file, nothing changes in Spotify, and a restore never switches clean-up on.
 - **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. The home screen shows how many are done and how many are left, and **Start over** lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
 - **Keep** stops the countdown so the song plays through.
@@ -106,6 +107,7 @@ app/src/main/java/app/vibecheck/
 ├── data/PlaylistCache.kt      Each playlist's songs, saved on the phone
 ├── data/HeardSongs.kt         Songs already kept or skipped, which Listen leaves out
 ├── data/SongHistory.kt        History: every keep and skip
+├── data/KeptPlaces.kt         The places a kept song went
 ├── data/BackupFile.kt         Writing and reading a backup file
 ├── data/ListenStats.kt        What Stats counts
 ├── data/MusicBrainz.kt        Genres for Stats, from MusicBrainz
@@ -123,6 +125,7 @@ app/src/main/java/app/vibecheck/
 ├── update/Updater.kt          Finding and installing new versions
 ├── widget/VibeCheckWidget.kt  The home-screen widget
 ├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
+├── ui/KeepInSheet.kt          The list of playlists behind a long press on Keep
 └── ui/                        Other screens and the theme
 
 app/src/test/java/app/vibecheck/

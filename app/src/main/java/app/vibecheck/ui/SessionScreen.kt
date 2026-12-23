@@ -103,6 +103,8 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
     val context = LocalContext.current
     var showQuickSettings by remember { mutableStateOf(false) }
     var showRecent by remember { mutableStateOf(false) }
+    /** The position of the song whose list of playlists is open, after holding Keep. */
+    var keepingIn by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
     val track = ui.track
     val colors = MaterialTheme.colorScheme
@@ -206,6 +208,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 showLabel = vm.showButtonLabels,
                 // Android gives a hold its own buzz.
                 onLongClick = { showRecent = true },
+                longClickLabel = "Show the last few songs",
             ) {
                 if (ui.undoLabel == null) {
                     showRecent = true
@@ -232,6 +235,13 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 enabled = track != null && !ui.kept,
                 filled = true,
                 showLabel = vm.showButtonLabels,
+                // Holding it opens your playlists, to pick where this one song goes.
+                onLongClick = if (vm.holdKeep) {
+                    { if (!ui.starting) keepingIn = ui.position }
+                } else {
+                    null
+                },
+                longClickLabel = "Pick playlists to keep it in",
             ) {
                 if (ui.starting) return@RoundAction
                 vm.vibrate(Haptic.KEEP)
@@ -269,6 +279,23 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 }
             }
         }
+    }
+
+    val songKeepingIn = track?.takeIf { keepingIn == ui.position && !ui.kept && !ui.starting }
+    // Another song came up, so the list closes: what's ticked was meant for the one before.
+    LaunchedEffect(songKeepingIn == null) { if (songKeepingIn == null) keepingIn = null }
+    if (songKeepingIn != null) {
+        KeepInSheet(
+            vm = vm,
+            ui = ui,
+            song = songKeepingIn,
+            onKeep = { places ->
+                keepingIn = null
+                vm.vibrate(Haptic.KEEP)
+                vm.keepIn(ui.position, places)
+            },
+            onDismiss = { keepingIn = null },
+        )
     }
 
     if (showQuickSettings) {
@@ -640,6 +667,7 @@ private fun RoundAction(
     showLabel: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
     onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -678,7 +706,7 @@ private fun RoundAction(
                 modifier = look.clip(CircleShape).combinedClickable(
                     enabled = enabled,
                     role = Role.Button,
-                    onLongClickLabel = "Show the last few songs",
+                    onLongClickLabel = longClickLabel,
                     onLongClick = onLongClick,
                     onClick = onClick,
                 ),

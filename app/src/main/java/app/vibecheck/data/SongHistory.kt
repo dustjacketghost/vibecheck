@@ -53,6 +53,11 @@ data class HistoryItem(
      * and Undo keep must leave it there. Null when that isn't known, as on items from before version 0.2.22.
      */
     val keepAdded: Boolean? = null,
+    /**
+     * The other places, when a song was kept in more than one: [keepersName] is only the first.
+     * Read them all with [keptPlaces], and change them with [withKeptPlaces].
+     */
+    val alsoKeptIn: String? = null,
 )
 
 @Dao
@@ -106,7 +111,7 @@ interface HistoryDao {
 /** How many songs History holds and roughly how much room they take. */
 data class HistoryStats(val songs: Int, val bytes: Long)
 
-@Database(entities = [HistoryItem::class], version = 3, exportSchema = false)
+@Database(entities = [HistoryItem::class], version = 4, exportSchema = false)
 abstract class HistoryDatabase : RoomDatabase() {
     abstract fun history(): HistoryDao
 }
@@ -122,6 +127,13 @@ private val addExplicit = object : Migration(1, 2) {
 private val addKeepAdded = object : Migration(2, 3) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE history ADD COLUMN keepAdded INTEGER")
+    }
+}
+
+/** Version 0.2.38 can keep a song in more than one place. Items already in History have at most one. */
+private val addAlsoKeptIn = object : Migration(3, 4) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE history ADD COLUMN alsoKeptIn TEXT")
     }
 }
 
@@ -205,9 +217,10 @@ object SongHistory : HistoryLog {
         sessionChangeCount.update { it + 1 }
     }
 
-    /** Notes whether keeping the song added it to the kept-songs playlist, or it was there already. */
-    override suspend fun setKeepAdded(time: Long, added: Boolean) {
-        update(time) { it.copy(keepAdded = added) }
+    /** Notes where a kept song ended up. If the keep was undone in History meanwhile, that stays. */
+    override suspend fun setKeptIn(time: Long, places: List<KeptPlace>) {
+        update(time) { if (it.kept) it.withKeptPlaces(places) else it }
+        sessionChangeCount.update { it + 1 }
     }
 
     suspend fun markRestored(time: Long) = update(time) { it.copy(restored = true) }
@@ -239,7 +252,7 @@ object SongHistory : HistoryLog {
         val context = appContext ?: error("SongHistory.init wasn't called")
         val database = Room.databaseBuilder<HistoryDatabase>(context, context.getDatabasePath("history.db").absolutePath)
             .setDriver(AndroidSQLiteDriver())
-            .addMigrations(addExplicit, addKeepAdded)
+            .addMigrations(addExplicit, addKeepAdded, addAlsoKeptIn)
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
         moveOldFile(context, database.history())

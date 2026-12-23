@@ -2,10 +2,12 @@ package app.vibecheck.session
 
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.HistoryLog
+import app.vibecheck.data.KeptPlace
 import app.vibecheck.data.Listen
 import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.StatsLog
+import app.vibecheck.data.withKeptPlaces
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.PlaybackState
 import app.vibecheck.spotify.PlaylistEntry
@@ -37,6 +39,9 @@ class PretendSpotify : Spotify {
 
     /** How many of the next calls to each named method fail, as when the connection drops. */
     val failNext = mutableMapOf<String, Int>()
+
+    /** Playlists that turn away every change, as when someone else has taken your access away. */
+    val locked = mutableSetOf<String>()
 
     /** Every call made, by name, in order. */
     val calls: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -102,6 +107,7 @@ class PretendSpotify : Spotify {
 
     override suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int?): String? {
         called("addToPlaylist")
+        if (playlistId in locked) throw SpotifyException(403, null, "You can't change that playlist.")
         val list = playlists.getValue(playlistId)
         if (position != null) {
             if (position > list.size) throw SpotifyException(400, null, "Index out of bounds")
@@ -114,6 +120,7 @@ class PretendSpotify : Spotify {
 
     override suspend fun removeFromPlaylist(playlistId: String, trackUri: String): String? {
         called("removeFromPlaylist")
+        if (playlistId in locked) throw SpotifyException(403, null, "You can't change that playlist.")
         val list = playlists.getValue(playlistId)
         if (removeEveryCopy) list.removeAll { it == trackUri } else list.remove(trackUri)
         return changed(playlistId)
@@ -199,7 +206,7 @@ class PretendHistory : HistoryLog {
     override suspend fun add(item: HistoryItem) { items[item.time] = item }
     override suspend fun remove(time: Long) { items.remove(time) }
     override suspend fun setRemoved(time: Long, position: Int?) = change(time) { it.copy(removed = position != null, position = position) }
-    override suspend fun setKeepAdded(time: Long, added: Boolean) = change(time) { it.copy(keepAdded = added) }
+    override suspend fun setKeptIn(time: Long, places: List<KeptPlace>) = change(time) { if (it.kept) it.withKeptPlaces(places) else it }
 
     private fun change(time: Long, edit: (HistoryItem) -> HistoryItem) {
         items[time]?.let { items[time] = edit(it) }

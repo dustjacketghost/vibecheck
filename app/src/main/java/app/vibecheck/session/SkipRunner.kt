@@ -91,6 +91,11 @@ class SkipRunner(
     private var quietAfterCall = false
     /** True while the pause is one asked for in VibeCheck. */
     private var pausedByYou = false
+    /**
+     * While the list behind a long press on Keep is open: when the countdown was last held back for
+     * it. Otherwise 0. See [holdWhileChoosing].
+     */
+    private var choosingSince = 0L
     /** When Spotify was last asked to change songs. It's checked more often just after. */
     private var askedAt = 0L
     /** Songs Spotify may still report for a moment after [playFrom] asked for a different one. */
@@ -162,7 +167,7 @@ class SkipRunner(
                     "There are no playable songs in ${playlist.name} to go through."
                 }
             }
-            Session.update { it.copy(total = queue.size, keepersName = keepers?.name) }
+            Session.update { it.copy(total = queue.size, keepers = keepers) }
 
             val device = findDevice()
                 ?: return "Couldn't find Spotify on your phone. Open Spotify, play any song for a moment, then try again."
@@ -181,6 +186,7 @@ class SkipRunner(
 
             while (true) {
                 val command = nextCommand(untilNextTick())
+                holdWhileChoosing()
                 if (command != null) handle(command)?.let { return it }
                 tick()?.let { return it }
             }
@@ -221,6 +227,7 @@ class SkipRunner(
     /** Hands Spotify the next batch of songs, starting at queue index [from]. */
     private suspend fun playFrom(from: Int) {
         leftover = setOf(index, if (skipRequestedAt != 0L) index + 1 else index) - from
+        choosingSince = 0L
         batchStart = from
         batchEnd = minOf(queue.size, from + BATCH_SIZE)
         index = -1
@@ -303,6 +310,16 @@ class SkipRunner(
             guarded { changeStart(command.percent) }
             return null
         }
+        if (command is Command.Choosing) {
+            choosing(command.on)
+            return null
+        }
+        if (command is Command.KeepIn) {
+            // Picked for a song that has ended by itself meanwhile.
+            if (command.position != index + 1) return null
+            // With nowhere to go, clean-up would take the song out of the playlist and leave it nowhere.
+            if (command.places.none { it.id != playlist.id }) return null
+        }
         if (command is Command.PutBack) {
             // Waits its turn, so a removal that's still going on is finished first.
             TidyQueue.add { tidier.putBack(command) }
@@ -323,9 +340,13 @@ class SkipRunner(
                     keep()
                     finished = skip()
                 }
+                is Command.KeepIn -> {
+                    keep(command.places)
+                    finished = skip()
+                }
                 Command.SkipNow -> finished = skip()
                 Command.Undo, is Command.UndoOne, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
-                Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
+                is Command.Choosing, Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
             }
             Unit
         }
@@ -402,6 +423,24 @@ class SkipRunner(
         publishCountdown()
     }
 
+    /**
+     * The list behind a long press on Keep was opened or closed. A song about to be skipped gets
+     * a few seconds more, so there's still time to do something once the list is closed.
+     */
+    private fun choosing(on: Boolean) {
+        val n = now()
+        choosingSince = if (on) n else 0L
+        if (on && isCountingDown()) deadline = maxOf(deadline, n + MIN_AFTER_RESUME_MS)
+    }
+
+    /** Moves the end of the countdown along with the clock, so it stands still while the list is open. */
+    private fun holdWhileChoosing() {
+        if (choosingSince == 0L) return
+        val n = now()
+        deadline += n - choosingSince
+        choosingSince = n
+    }
+
     /** Changes where songs start. The song playing now jumps there and its countdown starts over. */
     private suspend fun changeStart(percent: Int) {
         startPercent = percent
@@ -419,12 +458,13 @@ class SkipRunner(
         publishCountdown()
     }
 
-    private suspend fun keep() {
+    /** Keeps the song playing now: in [places] if they were picked for it, otherwise in the usual place. */
+    private fun keep(places: List<Playlist>? = null) {
         val entry = current ?: return
         if (kept) return
         kept = true
         Session.update { it.copy(kept = true, keptCount = it.keptCount + 1, secondsLeft = null, status = "") }
-        decide(entry, kept = true)
+        decide(entry, kept = true, places)
     }
 
     /** Skips the current song. Returns a message if that was the last one. */
@@ -453,8 +493,8 @@ class SkipRunner(
         return null
     }
 
-    /** Records a keep or skip. With clean-up on, the playlists are tidied in the background. */
-    private fun decide(entry: PlaylistEntry, kept: Boolean) {
+    /** Records a keep or skip. Changes to playlists are made in the background. */
+    private fun decide(entry: PlaylistEntry, kept: Boolean, picked: List<Playlist>? = null) {
         if (!decided.add(index)) return
         val timer = !kept && current == entry && isCountingDown() && now() >= deadline
         DebugLog.i("Song ${index + 1}: " + if (kept) "kept" else if (timer) "skipped when the timer ran out" else "skipped by you")
@@ -468,6 +508,9 @@ class SkipRunner(
             explicit = entry.track.explicit
                 ?: Session.ui.value.track?.takeIf { it.uri == entry.track.uri }?.explicit,
             listen = tracker,
+            // The song is in the playlist being played already, and clean-up is about to take it out of there.
+            places = if (kept) (picked ?: listOfNotNull(keepers)).filter { it.id != playlist.id } else emptyList(),
+            picked = picked != null,
         )
         lastDecision = d
         recent.addLast(d)
@@ -895,6 +938,7 @@ class SkipRunner(
         recoveredThisSong = false
         kept = false
         skipRequestedAt = 0L
+        choosingSince = 0L
         nudgeDue = false
         // Songs saved before version 0.2.13 don't say whether they're explicit, but what Spotify
         // sends about the song playing now does.
