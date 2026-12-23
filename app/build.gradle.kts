@@ -27,7 +27,7 @@ android {
         targetSdk = 35
         // Each GitHub build gets a higher number, so new APKs install over old ones.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.38"
+        versionName = "0.2.42"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
