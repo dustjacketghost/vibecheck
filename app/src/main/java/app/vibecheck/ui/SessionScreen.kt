@@ -315,7 +315,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                VoiceSwitch(vm, "Say “next” to keep, or “skip”. The other words are in Settings.")
+                VoiceSwitch(vm, "See commands in Settings")
                 HorizontalDivider()
                 ListenSettings(vm)
                 Text(
