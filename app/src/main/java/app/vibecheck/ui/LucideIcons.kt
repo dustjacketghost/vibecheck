@@ -13,6 +13,12 @@ import app.vibecheck.R
 object Lucide {
     val AddTime: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_add_time)
     val Back: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_back)
+    /** The playlist list: this playlist is watched for missing songs. */
+    val Bell: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_bell)
+    /** The playlist list: this playlist isn't watched. */
+    val BellOff: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_bell_off)
+    /** Home: songs went missing from a playlist. */
+    val Missing: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_missing)
     val Check: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_check)
     val Colors: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_colors)
     val Debug: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_debug)

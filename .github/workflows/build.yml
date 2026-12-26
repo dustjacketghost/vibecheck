@@ -168,6 +168,11 @@ jobs:
             adb uninstall app.vibecheck
             ./gradlew connectedDebugAndroidTest
 
+      # Gradle only says that a test failed, so this names it and says why.
+      - name: Name the tests that failed
+        if: failure()
+        run: grep -rhE -A12 '<(testcase|failure)' app/build/outputs/androidTest-results/connected --include='*.xml' || true
+
   # Every signed build of main becomes a release. The app's updater reads the newest one.
   # Builds without the signing key are never released, because they couldn't install over the app.
   # This is the only job allowed to change the repository, and it only publishes the APK built above.

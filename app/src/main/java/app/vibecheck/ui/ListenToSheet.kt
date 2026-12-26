@@ -2,6 +2,11 @@
 
 package app.vibecheck.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -39,12 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import app.vibecheck.MainViewModel
 import app.vibecheck.spotify.Playlist
 import coil3.compose.AsyncImage
@@ -121,6 +129,17 @@ internal fun ListenToSheet(
     }
     val shown = playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
     LaunchedEffect(Unit) { vm.refreshPlaylistsIfOlderThan(10 * 60 * 1000L) }
+    // Android 13 and later only show notifications once you've said yes to them. Without it the card on Home still works.
+    val context = LocalContext.current
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun toggleBell(playlist: Playlist) {
+        vm.missing.toggle(playlist)
+        if (playlist.id in vm.missing.watched && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.imePadding().padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
@@ -145,6 +164,7 @@ internal fun ListenToSheet(
             LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 380.dp).padding(vertical = 8.dp)) {
                 items(shown, key = { it.id }) { playlist ->
                     val current = playlist.id == vm.defaultPlaylistId
+                    val watched = playlist.id in vm.missing.watched
                     SheetRow(
                         title = playlist.name,
                         detail = listOfNotNull(
@@ -156,6 +176,11 @@ internal fun ListenToSheet(
                                 vm.cleanUp && !vm.canEdit(playlist) -> "clean-up off"
                                 else -> vm.lastHeard[playlist.id]?.let { "played " + playedWhen(it) }
                             },
+                            when {
+                                playlist.id in vm.missing.saving -> "saving songs…"
+                                watched -> "watching"
+                                else -> null
+                            },
                         ).joinToString(" · "),
                         onClick = {
                             if (!current) vm.updateDefaultPlaylist(playlist)
@@ -163,7 +188,17 @@ internal fun ListenToSheet(
                         },
                         modifier = Modifier.semantics { selected = current },
                         start = { PlaylistCover(playlist) },
-                        end = { if (current) Icon(Lucide.Check, contentDescription = null, tint = colors.primary) },
+                        end = {
+                            if (current) Icon(Lucide.Check, contentDescription = null, tint = colors.primary)
+                            IconToggleButton(checked = watched, onCheckedChange = { toggleBell(playlist) }) {
+                                Icon(
+                                    if (watched) Lucide.Bell else Lucide.BellOff,
+                                    contentDescription = "Tell me when songs go missing from ${playlist.name}",
+                                    tint = if (watched) colors.primary else colors.outline,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        },
                     )
                     if (current && !listening && vm.heardCount > 0) {
                         StillToHear(done = vm.heardCount, total = playlist.trackCount, onStartOver = onStartOver)
