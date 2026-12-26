@@ -604,7 +604,8 @@ private fun SongFace(
                 modifier = Modifier.weight(1f),
             )
             // The button reaches past this line at the top and bottom, so the card doesn't get taller.
-            Box(Modifier.height(24.dp).wrapContentHeight(unbounded = true)) { follow() }
+            // It sits a little low, to stay clear of the title.
+            Box(Modifier.offset(y = 3.dp).height(24.dp).wrapContentHeight(unbounded = true)) { follow() }
         }
     }
 }
