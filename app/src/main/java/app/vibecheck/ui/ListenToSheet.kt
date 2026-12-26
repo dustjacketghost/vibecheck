@@ -2,7 +2,6 @@
 
 package app.vibecheck.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -44,14 +42,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
-import app.vibecheck.session.SessionUi
 import app.vibecheck.spotify.Playlist
 import coil3.compose.AsyncImage
 import java.time.Instant
@@ -61,90 +55,23 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /** What happens to songs kept or skipped in a playlist, in a few words. */
-private class CleanUpNote(val text: String, val needsPick: Boolean = false)
-
-private fun cleanUpNote(vm: MainViewModel, playlist: Playlist): CleanUpNote = when {
-    !vm.cleanUp || !vm.canEdit(playlist) -> CleanUpNote("clean-up off")
-    else -> vm.keepersFor(playlist)?.let { CleanUpNote("keeps go to ${it.name}") } ?: CleanUpNote("pick where keeps go", needsPick = true)
+private fun cleanUpNote(vm: MainViewModel, playlist: Playlist): String = when {
+    !vm.cleanUp || !vm.canEdit(playlist) -> "clean-up off"
+    else -> vm.keepersFor(playlist)?.let { "keeps go to ${it.name}" } ?: "pick where keeps go"
 }
 
 private fun songCount(count: Int) = if (count == 1) "1 song" else "%,d songs".format(count)
 
 /**
- * Under Listen on Home: the playlist it plays, how many songs that has and where keeps go, so it's
- * clear before starting whether the playlist will be changed. Tapping it opens [ListenToSheet].
- * During a session it shows the playlist being played.
- */
-@Composable
-internal fun PlaylistPill(vm: MainViewModel, session: SessionUi, onOpenList: () -> Unit, onStartOver: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val listening = session.running
-    val picked = vm.defaultPlaylist
-    val shown = if (listening) session.playlist else picked
-    val detail = buildAnnotatedString {
-        when {
-            listening -> {
-                append(if (session.position > 0 && session.total > 0) "%,d of %,d".format(session.position, session.total) else "Getting ready…")
-                // Picked while this one plays, so it's up next time.
-                if (picked != null && picked.id != shown?.id) append(" · next time ${picked.name}")
-            }
-            picked != null -> {
-                append(songCount(picked.trackCount) + " · ")
-                val note = cleanUpNote(vm, picked)
-                if (note.needsPick) {
-                    withStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.SemiBold)) { append(note.text) }
-                } else {
-                    append(note.text)
-                }
-            }
-            vm.loading -> append("Loading your playlists…")
-            else -> append("Tap to choose what Listen plays")
-        }
-    }
-    Surface(
-        onClick = onOpenList,
-        shape = RoundedCornerShape(32.dp),
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(1.5.dp, colors.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.heightIn(min = 64.dp).padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlaylistCover(shown, CircleShape)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        shown?.name ?: vm.defaultPlaylistName ?: "Pick a playlist",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Icon(Lucide.Dropdown, contentDescription = "Change playlist", tint = colors.onSurfaceVariant)
-            }
-            if (!listening && picked != null && vm.heardCount > 0) {
-                StillToHear(done = vm.heardCount, total = picked.trackCount, onStartOver = onStartOver)
-            }
-        }
-    }
-}
-
-/**
- * In the pill: how many songs of the playlist you've already kept or skipped, which Listen
- * leaves out, and Start over, which lets them all play again.
+ * Under the current playlist in the list: how many of its songs you've already kept or skipped,
+ * which Listen leaves out, and Start over, which lets them all play again.
  */
 @Composable
 private fun StillToHear(done: Int, total: Int, onStartOver: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val left = (total - done).coerceAtLeast(0)
     val share = if (total > 0) (done.toFloat() / total).coerceIn(0.02f, 1f) else 1f
-    Column(Modifier.padding(start = 8.dp, top = 10.dp)) {
+    Column(Modifier.padding(top = 4.dp, bottom = 4.dp)) {
         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceVariant)) {
             Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(LocalAccent.current.gradient))
         }
@@ -172,11 +99,18 @@ private fun StillToHear(done: Int, total: Int, onStartOver: () -> Unit) {
 }
 
 /**
- * The list behind the playlist pill on Home: every playlist, to pick the one Listen plays. The
- * current one comes first, then the ones listened to last. Picking one doesn't start it.
+ * The list behind a long press on Listen: every playlist, to pick the one Listen plays. The
+ * current one comes first, with where its keeps go and how far through it you are, then the ones
+ * listened to last. Picking one doesn't start it.
  */
 @Composable
-internal fun ListenToSheet(vm: MainViewModel, listening: Boolean, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+internal fun ListenToSheet(
+    vm: MainViewModel,
+    listening: Boolean,
+    onOpenSettings: () -> Unit,
+    onStartOver: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     val playlists = remember(vm.playlists, vm.lastHeard) {
@@ -216,9 +150,10 @@ internal fun ListenToSheet(vm: MainViewModel, listening: Boolean, onOpenSettings
                         detail = listOfNotNull(
                             songCount(playlist.trackCount),
                             when {
+                                // Whether Listen will change the playlist, so it's clear before starting.
+                                current -> cleanUpNote(vm, playlist)
                                 // Clean-up is on, but not for this one.
                                 vm.cleanUp && !vm.canEdit(playlist) -> "clean-up off"
-                                current -> null
                                 else -> vm.lastHeard[playlist.id]?.let { "played " + playedWhen(it) }
                             },
                         ).joinToString(" · "),
@@ -230,6 +165,9 @@ internal fun ListenToSheet(vm: MainViewModel, listening: Boolean, onOpenSettings
                         start = { PlaylistCover(playlist) },
                         end = { if (current) Icon(Lucide.Check, contentDescription = null, tint = colors.primary) },
                     )
+                    if (current && !listening && vm.heardCount > 0) {
+                        StillToHear(done = vm.heardCount, total = playlist.trackCount, onStartOver = onStartOver)
+                    }
                 }
                 if (shown.isEmpty()) {
                     item {
@@ -250,7 +188,7 @@ internal fun ListenToSheet(vm: MainViewModel, listening: Boolean, onOpenSettings
             SheetRow(
                 title = "Playlist settings",
                 detail = vm.defaultPlaylist?.let { playlist ->
-                    val note = cleanUpNote(vm, playlist).text
+                    val note = cleanUpNote(vm, playlist)
                     // It also goes for the next playlist picked, so the list says so too.
                     if (vm.cleanUp && vm.canEdit(playlist)) "Clean-up on · $note" else note.replaceFirstChar { it.uppercase() }
                 } ?: "Play order and clean-up",

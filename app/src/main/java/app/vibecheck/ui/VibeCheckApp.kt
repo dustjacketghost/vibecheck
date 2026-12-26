@@ -3,6 +3,7 @@
 package app.vibecheck.ui
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +19,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,6 +151,15 @@ fun VibeCheckApp(vm: MainViewModel) {
     }
 
     val ready = vm.clientId != null && vm.loggedIn
+    // Nothing on Home says that Listen can be held, so it's said once. Holding Listen takes it away.
+    val showHoldTip = ready && !session.running && page == Page.HOME && !showHistory &&
+        vm.defaultPlaylist != null && !vm.holdListenTipDone
+    LaunchedEffect(showHoldTip) {
+        if (showHoldTip) {
+            snackbar.showSnackbar("Hold Listen to choose what it plays.", actionLabel = "Got it", duration = SnackbarDuration.Long)
+            vm.finishHoldListenTip()
+        }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
@@ -373,12 +385,25 @@ private fun HomeScreen(
         ) {
             AppTitle(height = 76.dp)
             Spacer(Modifier.height(44.dp))
+            // A Surface that's a button only knows taps, so this one listens for a tap and a hold itself.
             Surface(
-                onClick = { if (listening) onOpenSong() else listen() },
                 shape = RoundedCornerShape(38.dp),
                 color = Color.Transparent,
                 contentColor = accent.onGradient,
-                modifier = Modifier.fillMaxWidth().height(76.dp).background(accent.gradient, RoundedCornerShape(38.dp)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(76.dp)
+                    .background(accent.gradient, RoundedCornerShape(38.dp))
+                    .clip(RoundedCornerShape(38.dp))
+                    .combinedClickable(
+                        role = Role.Button,
+                        onLongClickLabel = "Choose a playlist",
+                        onLongClick = {
+                            vm.finishHoldListenTip()
+                            choosing = true
+                        },
+                        onClick = { if (listening) onOpenSong() else listen() },
+                    ),
             ) {
                 Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(24.dp))
@@ -390,8 +415,6 @@ private fun HomeScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            PlaylistPill(vm, session, onOpenList = { choosing = true }, onStartOver = { confirmStartOver = true })
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HomePill("Stats", Lucide.Stats, Modifier.weight(1f)) { onOpenPage(Page.STATS) }
@@ -410,6 +433,7 @@ private fun HomeScreen(
                 choosing = false
                 onOpenPage(Page.SETTINGS)
             },
+            onStartOver = { confirmStartOver = true },
             onDismiss = { choosing = false },
         )
     }

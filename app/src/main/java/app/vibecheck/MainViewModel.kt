@@ -142,6 +142,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         CarService.refresh()
     }
 
+    /** True once the tip about holding Listen has been shown, or Listen has been held. */
+    var holdListenTipDone by mutableStateOf(prefs.holdListenTipDone)
+        private set
+
+    fun finishHoldListenTip() {
+        if (holdListenTipDone) return
+        holdListenTipDone = true
+        prefs.holdListenTipDone = true
+    }
+
     /**
      * How many songs of the Listen playlist you've already kept or skipped and that are still in
      * it. Listen leaves those out. Refreshed with [refreshHeardCount].
