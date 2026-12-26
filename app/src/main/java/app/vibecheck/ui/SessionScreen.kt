@@ -255,17 +255,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
             }
         }
         val voice by Voice.state.collectAsStateWithLifecycle()
-        if (voice.mode == VoiceState.Mode.OFF) {
-            Text(
-                "Swipe right to keep, left to skip",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-            )
-        } else {
-            VoiceLine(voice)
-        }
+        if (voice.mode == VoiceState.Mode.OFF) Spacer(Modifier.height(8.dp)) else VoiceLine(voice)
     }
 
     // Closes once its last song is taken back, and doesn't spring open again at the next skip.
