@@ -55,6 +55,27 @@ data class PlaylistEntry(
     val releaseDate: String,
 )
 
+data class Artist(val id: String, val name: String)
+
+/** An album, EP or single by an artist, without its songs. [date] is a day, or only a month or year for old music. */
+data class ReleaseInfo(val id: String, val date: String)
+
+/** An artist's newest releases, and how many there are in all. */
+class ReleasePage(val releases: List<ReleaseInfo>, val total: Int)
+
+/** An album, EP or single with its songs. */
+data class Release(
+    val id: String,
+    val name: String,
+    val artists: String,
+    val artistIds: List<String>,
+    /** What Spotify calls it: "album", "single" (EPs too) or "compilation". */
+    val type: String,
+    val date: String,
+    val imageUrl: String?,
+    val songs: List<Track>,
+)
+
 data class Device(
     val id: String,
     val name: String,

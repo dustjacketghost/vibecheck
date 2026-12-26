@@ -199,6 +199,16 @@ class Prefs(context: Context) {
 
     fun forgetWatchedPlaylists() = sp.edit { remove("watched_playlists") }
 
+    /** Whether the Spotify connection lets VibeCheck see which artists you follow, and follow artists for you. */
+    var canSeeFollowed: Boolean
+        get() = sp.getBoolean("can_see_followed", false)
+        set(value) = sp.edit { putBoolean("can_see_followed", value) }
+
+    /** How many days back New music goes: 7, 15 or 30. */
+    var newMusicDays: Int
+        get() = sp.getInt("new_music_days", 7)
+        set(value) = sp.edit { putInt("new_music_days", value) }
+
     /** Whether the one-time tip about holding Listen is done with. */
     var holdListenTipDone: Boolean
         get() = sp.getBoolean("hold_listen_tip_done", false)
@@ -298,6 +308,7 @@ class Prefs(context: Context) {
             remove(KEY_ACCESS)
             remove(KEY_REFRESH)
             remove(KEY_EXPIRES)
+            remove("can_see_followed")
         }
     }
 
@@ -333,7 +344,7 @@ class Prefs(context: Context) {
 
         val BACKED_UP_NUMBERS = listOf(
             KEY_LISTEN, KEY_START, "extra_seconds", "long_extra_seconds",
-            "history_max_days", "history_max_songs", "history_max_mb",
+            "history_max_days", "history_max_songs", "history_max_mb", "new_music_days",
         )
         val BACKED_UP_TEXTS = listOf(
             KEY_SORT, "accent", "keep_screen_on", "haptic_strength", "history_view", "stats_tab", "stats_period",

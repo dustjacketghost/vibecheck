@@ -40,7 +40,8 @@ internal class Decision(
  * The clean-up side of a session: saves each keep or skip to History and, when [keepers] is set,
  * takes skipped songs out of [playlist] and moves kept ones to [keepers]. A song kept in places
  * picked for it goes there instead, and with clean-up off it's only added. It also takes all of
- * that back for Undo, and keeps the copy of the playlist saved on the phone in step.
+ * that back for Undo, and keeps the copy of the playlist saved on the phone in step. With [songs],
+ * there's no playlist to change: kept songs are added to [keepers], and that's all.
  *
  * Changes to a playlist can't be undone in Spotify, so this is the part of VibeCheck with the
  * most care in it: a song is saved to History before it's touched, a kept song only leaves the
@@ -52,8 +53,13 @@ internal class PlaylistTidier(
     private val host: SessionHost,
     private val playlist: Playlist,
     private val keepers: Playlist?,
+    /** The songs of a session that isn't about a playlist in Spotify. See [SessionConfig.songs]. */
+    private val songs: List<PlaylistEntry>? = null,
 ) {
     private val spotify = host.spotify
+
+    /** Whether songs are taken out of [playlist]. There has to be one in Spotify for that. */
+    private val cleansUp = keepers != null && songs == null
 
     /** Playlist positions (as loaded) of songs VibeCheck has taken out, so Undo can put them back in place. */
     private val removedPositions = sortedSetOf<Int>()
@@ -72,6 +78,7 @@ internal class PlaylistTidier(
 
     /** The playlist's songs, from the copy saved on the phone where that's still right. See [PlaylistLoader]. */
     suspend fun loadSongs(reload: Boolean, say: (String) -> Unit): List<PlaylistEntry> {
+        if (songs != null) return songs.also { allEntries = it }
         val loaded = loader.load(playlist, reload, say)
         allEntries = loaded.entries
         loadedTotal = loaded.total
@@ -85,7 +92,8 @@ internal class PlaylistTidier(
      * Kept or skipped songs that have since left the playlist are forgotten on the way.
      */
     suspend fun stillToHear(all: List<PlaylistEntry>): List<PlaylistEntry> {
-        val heard = host.heard.keepOnly(playlist.id, all.mapTo(HashSet()) { it.track.uri })
+        // New music's page may be showing only its newest songs, so the others aren't gone.
+        val heard = if (songs != null) host.heard.load(playlist.id) else host.heard.keepOnly(playlist.id, all.mapTo(HashSet()) { it.track.uri })
         return if (heard.isEmpty()) all else all.filter { it.track.uri !in heard }
     }
 
@@ -124,11 +132,12 @@ internal class PlaylistTidier(
         // clean-up takes it out of the playlist, because then there's nothing to leave out.
         val uri = d.entry.track.uri
         host.heard.add(playlist.id, uri)
-        if (d.places.isEmpty() && keepers == null) return
+        if (d.places.isEmpty() && !cleansUp) return
         try {
-            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return else null
+            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return stillToKeep(d) else null
             if (d.undone) return
-            if (keepers != null) {
+            if (songs != null && note != null) host.heard.add(NEW_MUSIC_KEPT, uri)
+            if (cleansUp) {
                 removeFromPlaylist(d)
                 // Another copy of the song may still be in the playlist. That one stays left out.
                 if (!stillInPlaylist(uri)) host.heard.remove(playlist.id, uri)
@@ -141,18 +150,24 @@ internal class PlaylistTidier(
             DebugLog.e("Clean-up after song ${d.index + 1} failed", e)
             // An Undo that came in meanwhile has its own message.
             if (d.undone) return
+            stillToKeep(d)
             val problem = when {
                 d.removedFromPlaylist -> return
                 d.addedTo.isNotEmpty() ->
                     "Added ${d.entry.track.name} to ${names(d, d.addedTo)}, but couldn't remove it from ${playlist.name}: ${e.message}"
                 else -> {
                     // After a lost connection nobody knows whether the change went through. After a no from Spotify, it didn't.
-                    val stays = if (keepers != null && e is SpotifyException && e.status in 400..499) " It's still in ${playlist.name}." else ""
+                    val stays = if (cleansUp && e is SpotifyException && e.status in 400..499) " It's still in ${playlist.name}." else ""
                     "Couldn't update your playlists for ${d.entry.track.name}: ${e.message?.trimEnd('.')}.$stays"
                 }
             }
             Session.update { it.copy(lastAction = problem) }
         }
+    }
+
+    /** A kept song that didn't get where it should go stays on New music's page, so it isn't lost. */
+    private suspend fun stillToKeep(d: Decision) {
+        if (songs != null && d.kept && !d.undone) host.heard.remove(playlist.id, d.entry.track.uri)
     }
 
     /**
@@ -184,7 +199,7 @@ internal class PlaylistTidier(
         problem?.let { e ->
             if (done.isEmpty()) throw e
             if (d.undone) return null
-            val stays = if (keepers != null) " It's still in ${playlist.name}." else ""
+            val stays = if (cleansUp) " It's still in ${playlist.name}." else ""
             Session.update {
                 it.copy(lastAction = "$song is in ${done.map { p -> p.name }.inWords()}, but couldn't be added to ${failed.inWords()}: ${e.message}$stays")
             }
@@ -349,6 +364,7 @@ internal class PlaylistTidier(
         val uri = d.entry.track.uri
         // Taken back, so the song counts as not heard yet, whatever Spotify says below.
         host.heard.remove(playlist.id, uri)
+        if (songs != null) host.heard.remove(NEW_MUSIC_KEPT, uri)
         try {
             // It may already be back in the playlist, through Put back in History.
             if (d.removedFromPlaylist && d.entry.position in removedPositions) {

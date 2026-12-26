@@ -50,8 +50,7 @@ import app.vibecheck.spotify.Track
 
 /**
  * The list behind a long press on Keep: every place [song] can go, to tick one or several. The
- * countdown waits while it's open. The usual place comes first and starts ticked, then the
- * playlists picked last.
+ * countdown waits while it's open.
  */
 @Composable
 internal fun KeepInSheet(
@@ -61,33 +60,58 @@ internal fun KeepInSheet(
     onKeep: (List<Playlist>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    DisposableEffect(Unit) {
+        Session.send(Command.Choosing(true))
+        onDispose { Session.send(Command.Choosing(false)) }
+    }
+    PlacesSheet(
+        vm,
+        title = "Keep in…",
+        detail = "${song.name} · the countdown is waiting",
+        usual = ui.keepers,
+        exclude = ui.playlist?.id,
+        verb = "Keep in",
+        onDone = onKeep,
+        onDismiss = onDismiss,
+    )
+}
+
+/**
+ * A list of the places songs can go, to tick one or several: playlists you can add to, and Liked
+ * Songs. The [usual] place comes first and starts ticked, then the playlists picked last.
+ * [exclude] is the id of a playlist to leave out, and [verb] starts the button's label.
+ */
+@Composable
+internal fun PlacesSheet(
+    vm: MainViewModel,
+    title: String,
+    detail: String,
+    usual: Playlist?,
+    exclude: String?,
+    verb: String,
+    onDone: (List<Playlist>) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val usual = ui.keepers
     val lately = remember { vm.keptInLately.toMap() }
     var ticked by remember { mutableStateOf(setOfNotNull(usual?.id)) }
     var query by remember { mutableStateOf("") }
 
-    val places = remember(vm.playlists, usual, ui.playlist) {
+    val places = remember(vm.playlists, usual, exclude) {
         val all = listOfNotNull(usual) + Playlist.LikedSongs + vm.editablePlaylists
         all.distinctBy { it.id }
-            // It's in this one already.
-            .filter { it.id != ui.playlist?.id }
+            .filter { it.id != exclude }
             // Sorting keeps the order of places that tie, so the rest stay as Spotify lists them.
             .sortedWith(compareByDescending<Playlist> { it.id == usual?.id }.thenByDescending { lately[it.id] ?: 0L })
     }
     val shown = places.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
     val picked = places.filter { it.id in ticked }
 
-    DisposableEffect(Unit) {
-        Session.send(Command.Choosing(true))
-        onDispose { Session.send(Command.Choosing(false)) }
-    }
-
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.imePadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text("Keep in…", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "${song.name} · the countdown is waiting",
+                detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 2,
@@ -132,7 +156,7 @@ internal fun KeepInSheet(
             }
             val accent = LocalAccent.current
             Surface(
-                onClick = { onKeep(picked) },
+                onClick = { onDone(picked) },
                 enabled = picked.isNotEmpty(),
                 shape = CircleShape,
                 color = Color.Transparent,
@@ -145,8 +169,8 @@ internal fun KeepInSheet(
                 Text(
                     when (picked.size) {
                         0 -> "Tick at least one"
-                        1 -> "Keep in ${picked.single().name}"
-                        else -> "Keep in ${picked.size} playlists"
+                        1 -> "$verb ${picked.single().name}"
+                        else -> "$verb ${picked.size} playlists"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,

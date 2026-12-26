@@ -54,7 +54,19 @@ data class SessionConfig(
     val keepers: Playlist?,
     /** Load the songs from Spotify even if a saved copy looks up to date. */
     val reloadSongs: Boolean = false,
+    /**
+     * The songs to play, for a session that isn't about a playlist in Spotify. That's New music:
+     * [playlist] is then only a name for it ([NEW_MUSIC]), and skipping a song changes nothing in
+     * Spotify. A kept song is added to [keepers].
+     */
+    val songs: List<PlaylistEntry>? = null,
 )
+
+/** Stands in for a playlist in New music's sessions, History and Stats. It doesn't exist in Spotify. */
+val NEW_MUSIC = Playlist(id = "new-music", uri = "", name = "New music")
+
+/** Where [app.vibecheck.data.HeardSongs] keeps the songs of New music that were kept or added, so its page can tick them. */
+const val NEW_MUSIC_KEPT = "new-music-kept"
 
 /** What the screen and the notification show during a listening session. */
 data class SessionUi(
