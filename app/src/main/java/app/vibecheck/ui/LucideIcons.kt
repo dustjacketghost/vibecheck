@@ -7,7 +7,7 @@ import app.vibecheck.R
 
 /**
  * The app's icons, as Hads picked them on the icon picks page. Most come from Lucide and Lucide
- * Extended; others come from Solar, Font Awesome, Radix, UIX, coolicons, Material Symbols, Ionicons, Majesticons and Typicons. Each drawing in
+ * Extended; others come from Solar, Font Awesome, Radix, UIX, coolicons, Material Symbols, Ionicons, Majesticons, Typicons and Mage Icons. Each drawing in
  * res/drawable/lc_*.xml names its icon set and license at the top. See README, Credits.
  */
 object Lucide {
@@ -23,11 +23,11 @@ object Lucide {
     val Colors: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_colors)
     val Debug: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_debug)
     val Dropdown: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_dropdown)
-    /** Song card and Stats: follow an artist. A stand-in until Hads picks one. */
+    /** Song card and Stats: follow an artist. */
     val Follow: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_follow)
-    /** Song card and Stats: unfollow an artist. A stand-in, like [Follow]. */
+    /** Song card and Stats: unfollow an artist. */
     val Unfollow: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_unfollow)
-    /** Song card: open the list of a song's artists. A stand-in, like [Follow]. */
+    /** Song card: open the list of a song's artists. */
     val Artists: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_artists)
     val Headphones: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_notification)
     val History: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_history)
