@@ -25,6 +25,10 @@ object Lucide {
     val Dropdown: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_dropdown)
     /** Song card and Stats: follow an artist. A stand-in until Hads picks one. */
     val Follow: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_follow)
+    /** Song card and Stats: unfollow an artist. A stand-in, like [Follow]. */
+    val Unfollow: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_unfollow)
+    /** Song card: open the list of a song's artists. A stand-in, like [Follow]. */
+    val Artists: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_artists)
     val Headphones: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_notification)
     val History: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_history)
     /** The tick inside the countdown circle once a song is kept. */
