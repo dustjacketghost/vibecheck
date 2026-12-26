@@ -164,7 +164,7 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_SORT, null)
         set(value) = sp.edit { putString(KEY_SORT, value) }
 
-    /** The playlist the Listen button plays, picked in Settings. */
+    /** The playlist the Listen button plays, picked in Settings or by holding Listen. */
     var defaultPlaylistId: String?
         get() = sp.getString("default_playlist", null)
         set(value) = sp.edit { putString("default_playlist", value) }
@@ -187,6 +187,11 @@ class Prefs(context: Context) {
     var keepersId: String?
         get() = sp.getString("keepers_id", null)
         set(value) = sp.edit(commit = true) { putString("keepers_id", value) }
+
+    /** Whether the one-time tip about holding Listen is done with. */
+    var holdListenTipDone: Boolean
+        get() = sp.getBoolean("hold_listen_tip_done", false)
+        set(value) = sp.edit { putBoolean("hold_listen_tip_done", value) }
 
     /** Whether holding Keep opens a list of playlists to keep the song in. */
     var holdKeep: Boolean

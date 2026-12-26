@@ -542,7 +542,7 @@ class SessionTest {
         host.heard.add("src", song("gone"))
         val (_, result) = start(null)
         assertEquals(
-            "You've already kept or skipped every song in Source. Tap Start over under Listen to hear them again.",
+            "You've already kept or skipped every song in Source. Hold Listen and tap Start over to hear them again.",
             result.await(),
         )
         assertEquals(setOf(song("a"), song("b")), heard(), "a song that left the playlist is forgotten")
