@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import app.vibecheck.data.DebugLog
+import app.vibecheck.newmusic.NewMusic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ class BackgroundChecks : JobService() {
         work = scope.launch {
             // Each check stands alone, so one that fails doesn't stop the next.
             attempt("missing songs") { MissingSongsCheck.runAndNotify(applicationContext) }
+            attempt("new music") { NewMusic.checkInBackground(applicationContext) }
             jobFinished(params, false)
         }
         return true

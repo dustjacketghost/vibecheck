@@ -4,6 +4,7 @@ package app.vibecheck.ui
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
@@ -58,6 +59,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,11 +88,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vibecheck.HistoryNotice
 import app.vibecheck.MainViewModel
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.SongHistory
+import app.vibecheck.newmusic.NewMusic
+import app.vibecheck.session.NEW_MUSIC
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionUi
+import app.vibecheck.session.TidyQueue
 import app.vibecheck.spotify.SpotifyAuth
 import app.vibecheck.update.Updater
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val CLIENT_ID_PATTERN = Regex("^[0-9a-fA-F]{32}$")
@@ -98,6 +105,7 @@ private val CLIENT_ID_PATTERN = Regex("^[0-9a-fA-F]{32}$")
 /** The pages in the listening page's menu, in the order they're listed. */
 internal enum class Page(val label: String) {
     HOME("Home"),
+    NEW_MUSIC("New music"),
     HISTORY("History"),
     STATS("Stats"),
     SETTINGS("Settings");
@@ -105,6 +113,7 @@ internal enum class Page(val label: String) {
     val icon: ImageVector
         @Composable get() = when (this) {
             HOME -> Lucide.Home
+            NEW_MUSIC -> Lucide.NewMusic
             HISTORY -> Lucide.History
             STATS -> Lucide.Stats
             SETTINGS -> Lucide.Settings
@@ -117,7 +126,7 @@ fun VibeCheckApp(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     // Kept here so History stays open if the session ends while it's showing.
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    // The page that's open when the song isn't: Home, Stats or Settings. History slides up over any of them.
+    // The page that's open when the song isn't: Home, New music, Stats or Settings. History slides up over any of them.
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     // True while looking at another page during a session. The song then sits in the bar at the bottom.
     var awayFromSong by rememberSaveable { mutableStateOf(false) }
@@ -131,7 +140,11 @@ fun VibeCheckApp(vm: MainViewModel) {
     }
     LaunchedEffect(session.running) {
         // A new session opens on its song. When one ends, the page that's open stays open.
-        if (session.running && !wasRunning) showSong()
+        if (session.running && !wasRunning) {
+            showSong()
+            // Its songs came from New music, so that's the page to come back to.
+            if (session.playlist?.id == NEW_MUSIC.id) page = Page.NEW_MUSIC
+        }
         if (!session.running) awayFromSong = false
         wasRunning = session.running
     }
@@ -147,6 +160,16 @@ fun VibeCheckApp(vm: MainViewModel) {
             Session.update { s -> s.copy(finishedMessage = null) }
             // History covers the bottom of the screen, so it shows the message itself when it's open.
             if (showHistory) vm.historyPage.historyNotice = HistoryNotice(it) else snackbar.showSnackbar(it)
+        }
+    }
+
+    LaunchedEffect(vm.newMusic.notice) {
+        vm.newMusic.notice?.let { note ->
+            // Longer than usual, so there's time to read it and to tap Undo.
+            val answer = snackbar.showSnackbar(note.text, actionLabel = note.undo?.let { "Undo" }, duration = SnackbarDuration.Long)
+            // Cleared first: Undo may have a note of its own.
+            if (vm.newMusic.notice === note) vm.newMusic.notice = null
+            if (answer == SnackbarResult.ActionPerformed) note.undo?.invoke()
         }
     }
 
@@ -314,18 +337,19 @@ private fun HomeScreen(
         waitingToStart?.let { vm.startSession(context, it) }
         waitingToStart = null
     }
+    fun start(config: SessionConfig) {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            waitingToStart = config
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            vm.startSession(context, config)
+        }
+    }
     fun listen() {
         vm.listenConfig()
-            .onSuccess { config ->
-                val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                if (needsPermission) {
-                    waitingToStart = config
-                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    vm.startSession(context, config)
-                }
-            }
+            .onSuccess(::start)
             .onFailure { problem ->
                 vm.message = problem.message
                 if (!vm.loading) onOpenPage(Page.SETTINGS)
@@ -335,6 +359,7 @@ private fun HomeScreen(
     LaunchedEffect(Unit) {
         // The list saved on the phone shows at once. Once a day it's refreshed in the background.
         if (vm.playlists.isEmpty()) vm.loadPlaylists() else vm.refreshPlaylistsIfOlderThan(24 * 60 * 60 * 1000L)
+        vm.newMusic.open(context)
     }
     // The widget's Listen button: start the default playlist as soon as playlists have loaded,
     // or show why it can't start (the same as tapping Listen here).
@@ -358,10 +383,24 @@ private fun HomeScreen(
             vm.refreshHeardCount()
             vm.refreshSongCount()
             vm.refreshLastHeard()
+            // The last songs of a session may still be on their way to where they're kept.
+            TidyQueue.waitUntilDone(10_000)
+            vm.newMusic.refreshSongs()
         }
+    }
+    // A keep, skip or Undo during the session, or a change made in History.
+    val historyChanges by SongHistory.sessionChanges.collectAsStateWithLifecycle()
+    LaunchedEffect(historyChanges, page) {
+        // History hears of a song a moment before the rest is noted.
+        delay(500)
+        vm.newMusic.refreshSongs()
     }
     if (page == Page.SETTINGS) {
         SettingsScreen(vm, listening, onBack = onBack, onShowHistory = { onOpenPage(Page.HISTORY) })
+        return
+    }
+    if (page == Page.NEW_MUSIC) {
+        NewMusicScreen(vm, listening, onBack = onBack, onOpenSong = onOpenSong, onStart = ::start)
         return
     }
     if (page == Page.STATS) {
@@ -421,6 +460,11 @@ private fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            val newMusic by NewMusic.state.collectAsStateWithLifecycle()
+            HomePill("New music", Lucide.NewMusic, Modifier.fillMaxWidth(), count = vm.newMusic.toHear(vm.newMusic.shown(newMusic)).size) {
+                onOpenPage(Page.NEW_MUSIC)
+            }
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HomePill("Stats", Lucide.Stats, Modifier.weight(1f)) { onOpenPage(Page.STATS) }
                 HomePill("Settings", Lucide.Settings, Modifier.weight(1f)) { onOpenPage(Page.SETTINGS) }
@@ -464,9 +508,9 @@ private fun HomeScreen(
     }
 }
 
-/** An outlined pill under Listen on the home screen. */
+/** An outlined pill under Listen on the home screen. [count], unless it's 0, is how many songs wait behind it. */
 @Composable
-private fun HomePill(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+private fun HomePill(label: String, icon: ImageVector, modifier: Modifier, count: Int = 0, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
@@ -479,6 +523,19 @@ private fun HomePill(label: String, icon: ImageVector, modifier: Modifier, onCli
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            if (count > 0) {
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "%,d".format(count),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onPrimary,
+                    modifier = Modifier
+                        .background(colors.primary, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 2.dp)
+                        .semantics { contentDescription = if (count == 1) "1 song" else "$count songs" },
+                )
+            }
         }
     }
 }

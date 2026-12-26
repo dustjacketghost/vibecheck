@@ -3,6 +3,7 @@ package app.vibecheck.session
 import app.vibecheck.data.KeptPlace
 import app.vibecheck.data.keptPlaces
 import app.vibecheck.spotify.Playlist
+import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -574,6 +575,8 @@ class SessionTest {
         val plays = spotify.calls.count { it.startsWith("play") }
         runner.send(Command.UndoOne(timeOf("a")))
         eventually("a to leave Undo's list") { recent() == listOf(song("b") to false) }
+        // It leaves the list a moment before it's put back.
+        eventually("a to be put back") { song("a") in songs("src") }
         cleanUpDone()
         // a is back in its old place, b is still out, and c never stopped playing.
         assertEquals(listOf(song("a"), song("c"), song("d")), songs("src"))
@@ -908,5 +911,56 @@ class SessionTest {
         // The song's artists go to Stats, for its genres.
         assertEquals(listOf("artist-a"), host.stats.lastArtistIds)
         stop(runner, result)
+    }
+
+    // ---------- New music: songs that aren't in a playlist ----------
+
+    private fun CoroutineScope.startNewMusic(vararg names: String, keepers: Playlist = keepersList): Pair<SkipRunner, Deferred<String>> {
+        Session.update { SessionUi(running = true) }
+        val songs = names.mapIndexed { i, name -> PlaylistEntry(spotify.track(song(name)), i, "", "", "") }
+        val runner = SkipRunner(host, SessionConfig(NEW_MUSIC.copy(trackCount = songs.size), SortOrder.PLAYLIST, keepers, songs = songs), 600_000, 0)
+        Session.runner = runner
+        return runner to async(main) { runner.run() }
+    }
+
+    private fun heard(id: String) = runBlocking { host.heard.load(id) }
+
+    @Test fun newMusicAddsKeepsAndSkipsWithoutTouchingAPlaylist() = runBlocking {
+        spotify.playlists["keep"] = mutableListOf(song("old"))
+        // Heard before, and not among the songs of this session. It has to stay remembered.
+        host.heard.add(NEW_MUSIC.id, song("earlier"))
+        val (runner, result) = startNewMusic("a", "b", "c")
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("old"), song("b")), songs("keep"))
+        assertEquals(setOf(song("earlier"), song("a"), song("b")), heard(NEW_MUSIC.id))
+        assertEquals(setOf(song("b")), heard(NEW_MUSIC_KEPT))
+        assertEquals(0, spotify.calls.count { it == "removeFromPlaylist" })
+        assertTrue(host.history.items.values.none { it.removed })
+
+        runner.send(Command.Undo)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("old")), songs("keep"), "Undo takes the kept song back out")
+        assertEquals(setOf(song("earlier"), song("a")), heard(NEW_MUSIC.id))
+        assertTrue(heard(NEW_MUSIC_KEPT).isEmpty())
+        stop(runner, result)
+    }
+
+    @Test fun aNewSongThatCouldNotBeAddedStaysOnThePage() = runBlocking {
+        spotify.playlists["keep"] = mutableListOf()
+        spotify.locked += "keep"
+        val (runner, result) = startNewMusic("a", "b")
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); cleanUpDone()
+        assertTrue(heard(NEW_MUSIC.id).isEmpty())
+        assertTrue(heard(NEW_MUSIC_KEPT).isEmpty())
+        stop(runner, result)
+    }
+
+    @Test fun newMusicSaysWhenNothingIsLeft() = runBlocking {
+        host.heard.add(NEW_MUSIC.id, song("a"))
+        val (_, result) = startNewMusic("a")
+        assertEquals("There's no new music left to go through.", result.await())
     }
 }

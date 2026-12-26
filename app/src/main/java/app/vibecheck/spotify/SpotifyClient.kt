@@ -104,7 +104,10 @@ class SpotifyClient private constructor(
         json.str("refresh_token")?.let { prefs.refreshToken = it }
         prefs.expiresAtMs = System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000
         // Only the names of the permissions, to tell a missing one from a refusal by mistake.
-        json.str("scope")?.let { DebugLog.i("Spotify access renewed, with permissions: $it") }
+        json.str("scope")?.let {
+            DebugLog.i("Spotify access renewed, with permissions: $it")
+            prefs.canSeeFollowed = it.split(' ').containsAll(SpotifyAuth.FOLLOWED_ARTISTS)
+        }
     }
 
     // ---------- Library and playlists ----------
@@ -269,6 +272,64 @@ class SpotifyClient private constructor(
             if (id != null && explicit != null) out[id] = explicit
         }
         return out
+    }
+
+    // ---------- New music ----------
+
+    /** Every artist you follow. Needs the permissions in [SpotifyAuth.FOLLOWED_ARTISTS], see [Prefs.canSeeFollowed]. */
+    suspend fun followedArtists(): List<Artist> {
+        val result = mutableListOf<Artist>()
+        var next: String? = "$API/me/following?type=artist&limit=50"
+        while (next != null) {
+            val page = JSONObject(call("GET", next).orEmpty()).optJSONObject("artists") ?: break
+            val items = page.optJSONArray("items") ?: break
+            for (i in 0 until items.length()) {
+                val o = items.optJSONObject(i) ?: continue
+                result += Artist(o.str("id") ?: continue, o.str("name") ?: "Unknown artist")
+            }
+            next = page.str("next")
+        }
+        return result
+    }
+
+    /** An artist's newest releases, at most ten, which is all Spotify gives at once. [groups] is "album", "single" or both. */
+    suspend fun artistReleases(artistId: String, groups: String): ReleasePage {
+        val json = JSONObject(call("GET", "/artists/$artistId/albums", mapOf("include_groups" to groups, "limit" to "10")).orEmpty())
+        val items = json.optJSONArray("items") ?: JSONArray()
+        val releases = (0 until items.length()).mapNotNull { i ->
+            val o = items.optJSONObject(i) ?: return@mapNotNull null
+            ReleaseInfo(o.str("id") ?: return@mapNotNull null, o.str("release_date").orEmpty())
+        }
+        return ReleasePage(releases, json.optInt("total", releases.size))
+    }
+
+    /** One album, EP or single with its playable songs. */
+    suspend fun release(id: String): Release {
+        val album = JSONObject(call("GET", "/albums/$id").orEmpty())
+        val artists = album.optJSONArray("artists") ?: JSONArray()
+        val image = album.optJSONArray("images")?.optJSONObject(0)?.str("url")
+        val songs = mutableListOf<Track>()
+        var page = album.optJSONObject("tracks")
+        while (page != null) {
+            val items = page.optJSONArray("items") ?: break
+            for (i in 0 until items.length()) {
+                val o = items.optJSONObject(i) ?: continue
+                if (!o.optBoolean("is_playable", true)) continue
+                // The songs of an album come without its cover.
+                parseTrack(o)?.let { songs += it.copy(imageUrl = image) }
+            }
+            page = page.str("next")?.let { JSONObject(call("GET", it).orEmpty()) }
+        }
+        return Release(
+            id = id,
+            name = album.str("name") ?: "Untitled",
+            artists = (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.str("name") }.joinToString(", "),
+            artistIds = (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.str("id") },
+            type = album.str("album_type").orEmpty(),
+            date = album.str("release_date").orEmpty(),
+            imageUrl = image,
+            songs = songs,
+        )
     }
 
     // ---------- Artists, for the genres in Stats ----------

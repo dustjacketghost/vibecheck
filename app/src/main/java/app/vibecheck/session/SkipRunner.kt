@@ -52,7 +52,7 @@ class SkipRunner(
     private val keepers = config.keepers
     private val client = host.spotify
     /** Moves and removes songs for clean-up, and takes that back for Undo. */
-    private val tidier = PlaylistTidier(host, playlist, keepers)
+    private val tidier = PlaylistTidier(host, playlist, keepers, config.songs)
     private val commands = Channel<Command>(Channel.UNLIMITED)
 
     /** The songs in the order they'll play. */
@@ -159,7 +159,9 @@ class SkipRunner(
             if (toHear.size < all.size) DebugLog.i("Leaving out ${all.size - toHear.size} songs already kept or skipped")
             queue = withContext(Dispatchers.Default) { config.sort.sort(toHear) }
             if (queue.isEmpty()) {
-                return if (all.isEmpty() && playlist.trackCount > 0) {
+                return if (config.songs != null) {
+                    "There's no new music left to go through."
+                } else if (all.isEmpty() && playlist.trackCount > 0) {
                     "Spotify didn't send the songs in ${playlist.name}. It only shares the songs of playlists you own."
                 } else if (all.isNotEmpty()) {
                     "You've already kept or skipped every song in ${playlist.name}. Hold Listen and tap Start over to hear them again."

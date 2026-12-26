@@ -16,6 +16,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Backups:** in Settings, under App, **Save a backup** writes your History, Stats, settings and which songs you still have to hear to one file, which you keep wherever you like: Downloads, Google Drive, another phone. **Restore from a backup** reads such a file back in and asks before it replaces anything. Your Spotify sign-in is never in the file, nothing changes in Spotify, and a restore never switches clean-up on.
 - **Switch playlists from Home:** hold Listen for a list of your playlists. The one it plays now comes first, with how many songs it has and where kept songs go, then the ones you played last. Tap another to switch to it. Nothing starts until you press Listen. If clean-up is on, it applies to the playlist you pick too, as long as it's one you can edit.
 - **Missing songs:** VibeCheck can watch playlists and tell you when a song leaves one without VibeCheck taking it out. Hold Listen and tap the **bell** beside each playlist you want watched. The one Listen plays is watched from the start. It checks when you open the app and about four times a day while it's closed, though Android can delay those checks to save battery. A card on Home and a notification name the songs, and **Put back** returns one to its old place, in playlists you can edit. Spotify doesn't say who removed a song, so ones you take out in Spotify show up too. The first time you turn on a bell, VibeCheck saves that playlist's songs, which takes about a minute for a very long one. Liked Songs and local files aren't covered.
+- **New music:** see what the artists you follow in Spotify released in the last 7, 15 or 30 days, newest first. **VibeCheck all** plays those songs like any session: a kept song is added to your usual place for kept songs (Liked Songs if you haven't picked one), and a skipped one leaves the page. The **+** beside a song or album adds it to playlists without listening. Skipping changes nothing in Spotify, and Undo works as always. Songs you've already kept or skipped elsewhere are left out. Spotify asks for your OK the first time, because VibeCheck needs two more permissions: to see which artists you follow, and to follow artists for you. New music itself only uses the first.
 - **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. Hold Listen to see how many are done and how many are left, and **Start over** there lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
 - **Voice commands (optional):** turn them on in the listening page's quick settings (or in Settings, on the Listening tab), then say one of these by itself while you listen: **next**, **love it** or **keep** to keep the song; **skip** or **remove** to skip it; **hold on** or **pause**; **continue**, **resume** or **play**; **go back** or **undo**; **more time**, **a bit more** or **a little longer** for the short add-time button; **much more**, **even more** or **extra time** for the long one. Words inside a longer sentence don't count, but saying "next" to someone nearby does. A rising tone means kept and a falling one means discarded, and the music dips while they play. A voice skip does what the Skip button does, clean-up included. It uses the phone's own mic, so keep the phone within earshot. The mic is off during calls, and while music plays from the phone's speaker.
 - **Keep** stops the countdown so the song plays through.
@@ -98,6 +99,7 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 - Your list of playlists and each playlist's songs are saved on the phone, so Listen starts without loading them from Spotify again. When songs were taken out of a playlist or added at its end, only what changed is loaded, and the debug log names the songs that are gone. The list of playlists refreshes in the background once a day and when you open Settings or the list on Home, and **Reload playlists** in Settings gets it right away.
 - A foreground service and a partial wake lock keep the timer running while the screen is off. Both are released when the session ends.
 - Genres in Stats come from [MusicBrainz](https://musicbrainz.org), a free music database, because Spotify no longer shares them. VibeCheck sends it only the Spotify links of the artists you've heard, one request a second, and saves the answers on your phone.
+- Spotify has no list of new releases for other apps, so New music has to check your artists one by one, and Spotify only answers so many of those questions a day. To check the right ones first, it reads the list of recent releases from [ListenBrainz](https://listenbrainz.org), made by the people behind MusicBrainz, and picks out your artists on the phone. Artists on that list go first, then the ones MusicBrainz doesn't have, then the rest in turn. With many artists it can take a few days to get around to all of them. It carries on in the background a few times a day. MusicBrainz is sent only the Spotify links of the artists you follow, and ListenBrainz nothing about you.
 - Voice commands use [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), a free speech engine packed into the app, with its small English model (both Apache 2.0). What you say isn't sent anywhere, and no sound is saved. The engine only runs after someone says something short, to save battery. The debug log notes the commands, and any word or two that sounded a bit like one. It also notes the battery level when a session starts and ends.
 - If Spotify moves away from the playlist, for example because the playlist ended or you started something else, VibeCheck stops on its own.
 
@@ -120,6 +122,11 @@ app/src/main/java/app/vibecheck/
 ├── data/BackupFile.kt         Writing and reading a backup file
 ├── data/ListenStats.kt        What Stats counts
 ├── data/MusicBrainz.kt        Genres for Stats, from MusicBrainz
+├── data/ListenBrainz.kt       The list of recent releases, for New music
+├── newmusic/NewMusic.kt       New music's checks, also in the background
+├── newmusic/NewMusicFinder.kt Which artists to check, and in what order
+├── newmusic/NewMusicState.kt  What New music found, saved on the phone
+├── NewMusicPage.kt            What the New music page shows and adds
 ├── spotify/SpotifyAuth.kt     PKCE login
 ├── spotify/Spotify.kt         What a session asks of Spotify
 ├── spotify/SpotifyClient.kt   Spotify Web API calls
@@ -139,6 +146,7 @@ app/src/main/java/app/vibecheck/
 ├── update/Updater.kt          Finding and installing new versions
 ├── widget/VibeCheckWidget.kt  The home-screen widget
 ├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
+├── ui/NewMusicScreen.kt       The New music page
 ├── ui/KeepInSheet.kt          The list of playlists behind a long press on Keep
 └── ui/                        Other screens and the theme
 
@@ -147,6 +155,8 @@ app/src/test/java/app/vibecheck/
 ├── session/SessionTest.kt     Whole sessions: keep, skip, Undo, duplicates, timing
 ├── session/PlaylistLoaderTest.kt
 ├── session/ListenPlanTest.kt  What Listen starts, with and without clean-up
+├── newmusic/NewMusicTest.kt   Finding new music: who's checked first, and Spotify's daily limit
+├── data/ListenBrainzTest.kt
 ├── data/PlaylistCacheTest.kt
 ├── data/HeardSongsTest.kt
 └── data/BackupFileTest.kt     A backup gives back what went in, and turns away a damaged file
