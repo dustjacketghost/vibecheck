@@ -1,5 +1,7 @@
 package app.vibecheck.data
 
+import app.vibecheck.spotify.TRACK_URI
+import app.vibecheck.spotify.pairArtists
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -28,6 +30,12 @@ data class KeepCount(val name: String, val kept: Int, val total: Int) {
     val skipped: Int get() = total - kept
     val rate: Int get() = if (total == 0) 0 else Math.round(kept * 100f / total)
 }
+
+/**
+ * Who an artist in Stats is in Spotify, to follow them. Without an [id], it can be found by looking
+ * up [songUri], a song of theirs.
+ */
+data class ArtistLink(val id: String?, val songUri: String)
 
 data class PlaylistProgress(val name: String, val songsLeft: Int, val msLeft: Long?)
 
@@ -64,6 +72,8 @@ data class StatsReport(
     // Music
     val topKept: List<KeepCount>,
     val topSkipped: List<KeepCount>,
+    /** For each artist in [topKept], by name. One whose kept songs are all podcast episodes isn't in it. */
+    val keptArtists: Map<String, ArtistLink>,
     val decades: List<KeepCount>,
     val lengths: List<KeepCount>,
     val keptLengthMs: Long?,
@@ -167,11 +177,18 @@ data class StatsReport(
 
             // Artists
             val byArtist = mutableMapOf<String, IntArray>()
+            val links = mutableMapOf<String, ArtistLink>()
             decided.forEach { l ->
-                l.artists.split(", ").map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { a ->
+                // With the ids known, a name with a comma in it stays whole.
+                val known = pairArtists(l.artists, genresBySong[ListenStats.ARTISTS_OF + l.trackUri].orEmpty())
+                val names = known?.map { it.name } ?: l.artists.split(", ")
+                names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { a ->
                     val c = byArtist.getOrPut(a) { IntArray(2) }
                     if (isKept(l)) c[0]++
                     c[1]++
+                    if (isKept(l) && l.trackUri.startsWith(TRACK_URI) && links[a]?.id == null) {
+                        links[a] = ArtistLink(known?.firstOrNull { it.name.trim() == a }?.id, l.trackUri)
+                    }
                 }
             }
             val artists = byArtist.map { (name, c) -> KeepCount(name, c[0], c[1]) }
@@ -258,6 +275,7 @@ data class StatsReport(
                 addTimes = tracked.sumOf { it.addTimes },
                 topKept = topKept,
                 topSkipped = topSkipped,
+                keptArtists = topKept.mapNotNull { a -> links[a.name]?.let { a.name to it } }.toMap(),
                 decades = decades,
                 lengths = lengths,
                 keptLengthMs = withLength.filter(isKept).map { it.durationMs!! }.averageOrNull(),

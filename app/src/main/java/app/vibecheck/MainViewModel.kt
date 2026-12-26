@@ -352,6 +352,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 message = error
             }
+            follows.backFromSpotify(connected = error == null)
         }
     }
 
@@ -359,6 +360,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** New music: what the artists you follow released lately. */
     val newMusic = NewMusicPage(viewModelScope, prefs, client, playlistLoader, heardSongs) { keepers }
+
+    /** The Follow buttons on the song card and in Stats. */
+    val follows = Follows(app, viewModelScope, prefs, client) { message = it }
 
     /** History: the list, its limits, and putting songs back. */
     val historyPage = HistoryPage(viewModelScope, prefs, client, playlistLoader, { playlists }, { keepers }, { message = it })

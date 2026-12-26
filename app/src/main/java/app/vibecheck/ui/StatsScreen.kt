@@ -148,7 +148,7 @@ internal fun StatsScreen(vm: MainViewModel, onBack: () -> Unit) {
             ) {
                 when (tab) {
                     StatsTab.OVERVIEW -> overview(report, shown)
-                    StatsTab.MUSIC -> music(report, shown, vm.stats.genreNote, vm.stats.findingGenres)
+                    StatsTab.MUSIC -> music(vm, report, shown)
                     StatsTab.HABITS -> habits(report, shown)
                     StatsTab.PLAYLISTS -> playlists(report, shown)
                     StatsTab.STORY -> Unit
@@ -264,12 +264,17 @@ private fun LazyListScope.overview(r: StatsReport, shown: Set<StatKey>) {
     }
 }
 
-private fun LazyListScope.music(r: StatsReport, shown: Set<StatKey>, genreNote: String?, findingGenres: Boolean) {
+private fun LazyListScope.music(vm: MainViewModel, r: StatsReport, shown: Set<StatKey>) {
+    val genreNote = vm.stats.genreNote
+    val findingGenres = vm.stats.findingGenres
     if (StatKey.TOP_ARTISTS in shown) {
         item {
             StatCard("Artists you keep most") {
                 if (r.topKept.isEmpty()) Muted("No kept songs in this time yet.")
-                r.topKept.forEachIndexed { i, a -> ArtistRow(i + 1, a, "${a.kept} kept · ${a.rate}% of their songs") }
+                r.topKept.forEachIndexed { i, a -> 
+                    // Short, to leave room for the button.
+                    ArtistRow(i + 1, a, "${a.kept} kept · ${a.rate}%") { r.keptArtists[a.name]?.let { FollowInStats(vm, a.name, it) } }
+                }
             }
         }
         item {
@@ -675,13 +680,14 @@ private fun Pairs(vararg rows: Pair<String, String>) {
 }
 
 @Composable
-private fun ArtistRow(rank: Int, a: KeepCount, detail: String) {
+private fun ArtistRow(rank: Int, a: KeepCount, detail: String, button: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("$rank", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(24.dp))
         Column(Modifier.weight(1f)) {
             Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Muted(detail)
         }
+        button()
     }
 }
 

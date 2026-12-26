@@ -17,6 +17,7 @@ Speed-listen through a Spotify playlist. VibeCheck plays each song for a set num
 - **Switch playlists from Home:** hold Listen for a list of your playlists. The one it plays now comes first, with how many songs it has and where kept songs go, then the ones you played last. Tap another to switch to it. Nothing starts until you press Listen. If clean-up is on, it applies to the playlist you pick too, as long as it's one you can edit.
 - **Missing songs:** VibeCheck can watch playlists and tell you when a song leaves one without VibeCheck taking it out. Hold Listen and tap the **bell** beside each playlist you want watched. The one Listen plays is watched from the start. It checks when you open the app and about four times a day while it's closed, though Android can delay those checks to save battery. A card on Home and a notification name the songs, and **Put back** returns one to its old place, in playlists you can edit. Spotify doesn't say who removed a song, so ones you take out in Spotify show up too. The first time you turn on a bell, VibeCheck saves that playlist's songs, which takes about a minute for a very long one. Liked Songs and local files aren't covered.
 - **New music:** see what the artists you follow in Spotify released in the last 7, 15 or 30 days, newest first. **VibeCheck all** plays those songs like any session: a kept song is added to your usual place for kept songs (Liked Songs if you haven't picked one), and a skipped one leaves the page. The **+** beside a song or album adds it to playlists without listening. Skipping changes nothing in Spotify, and Undo works as always. Songs you've already kept or skipped elsewhere are left out. Spotify asks for your OK the first time, because VibeCheck needs two more permissions: to see which artists you follow, and to follow artists for you. New music itself only uses the first.
+- **Follow artists:** tap **Follow** beside the artist's name on the listening page, or in Stats under Artists you keep most. It follows them in Spotify. If a song has several artists, you pick who from a list, and the countdown waits. Tap **Following** to unfollow. It uses the same permission as New music, so Spotify asks for your OK if you haven't given it there.
 - **Only songs still to hear:** Listen leaves out songs you've already kept or skipped in that playlist, in any order, shuffle included. Hold Listen to see how many are done and how many are left, and **Start over** there lets every song play again. Undo makes a song count as not heard yet. Nothing about this changes in Spotify.
 - **Voice commands (optional):** turn them on in the listening page's quick settings (or in Settings, on the Listening tab), then say one of these by itself while you listen: **next**, **love it** or **keep** to keep the song; **skip** or **remove** to skip it; **hold on** or **pause**; **continue**, **resume** or **play**; **go back** or **undo**; **more time**, **a bit more** or **a little longer** for the short add-time button; **much more**, **even more** or **extra time** for the long one. Words inside a longer sentence don't count, but saying "next" to someone nearby does. A rising tone means kept and a falling one means discarded, and the music dips while they play. A voice skip does what the Skip button does, clean-up included. It uses the phone's own mic, so keep the phone within earshot. The mic is off during calls, and while music plays from the phone's speaker.
 - **Keep** stops the countdown so the song plays through.
@@ -127,6 +128,7 @@ app/src/main/java/app/vibecheck/
 ├── newmusic/NewMusicFinder.kt Which artists to check, and in what order
 ├── newmusic/NewMusicState.kt  What New music found, saved on the phone
 ├── NewMusicPage.kt            What the New music page shows and adds
+├── Follows.kt                 Following artists in Spotify
 ├── spotify/SpotifyAuth.kt     PKCE login
 ├── spotify/Spotify.kt         What a session asks of Spotify
 ├── spotify/SpotifyClient.kt   Spotify Web API calls
@@ -148,6 +150,7 @@ app/src/main/java/app/vibecheck/
 ├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
 ├── ui/NewMusicScreen.kt       The New music page
 ├── ui/KeepInSheet.kt          The list of playlists behind a long press on Keep
+├── ui/FollowViews.kt          The Follow buttons, and the list of a song's artists
 └── ui/                        Other screens and the theme
 
 app/src/test/java/app/vibecheck/

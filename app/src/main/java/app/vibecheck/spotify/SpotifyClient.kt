@@ -250,12 +250,12 @@ class SpotifyClient private constructor(
         return Playlist(id, json.str("uri") ?: "spotify:playlist:$id", json.str("name") ?: name, ownerId = ownerId)
     }
 
-    /** Saves to Liked Songs. */
+    /** Saves a song to Liked Songs. With an artist's address instead of a song's, it follows them. */
     override suspend fun saveToLibrary(trackUri: String) {
         call("PUT", "/me/library", mapOf("uris" to trackUri))
     }
 
-    /** Takes a song out of Liked Songs. */
+    /** Takes a song out of Liked Songs, or unfollows an artist. */
     override suspend fun removeFromLibrary(trackUri: String) {
         call("DELETE", "/me/library", mapOf("uris" to trackUri))
     }
@@ -290,6 +290,15 @@ class SpotifyClient private constructor(
             next = page.str("next")
         }
         return result
+    }
+
+    /** Who a song is by, in the order Spotify lists them. */
+    suspend fun songArtists(trackId: String): List<Artist> {
+        val artists = JSONObject(call("GET", "/tracks/$trackId").orEmpty()).optJSONArray("artists") ?: return emptyList()
+        return (0 until artists.length()).mapNotNull { i ->
+            val o = artists.optJSONObject(i) ?: return@mapNotNull null
+            Artist(o.str("id") ?: return@mapNotNull null, o.str("name") ?: return@mapNotNull null)
+        }
     }
 
     /** An artist's newest releases, at most ten, which is all Spotify gives at once. [groups] is "album", "single" or both. */

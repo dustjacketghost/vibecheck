@@ -173,7 +173,7 @@ object ListenStats : StatsLog {
     private var db: StatsDatabase? = null
     private val opening = Mutex()
     private const val ARTIST_URI = "spotify:artist:"
-    private const val ARTISTS_OF = "artists-of:"
+    internal const val ARTISTS_OF = "artists-of:"
     private const val RETRY_BLANKS_MS = 30 * 86_400_000L
     private const val DAY_MS = 86_400_000L
     /** How many songs a day Spotify is asked about for their artists. See [fetchGenres]. */

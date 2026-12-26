@@ -1,6 +1,7 @@
 package app.vibecheck.newmusic
 
 import app.vibecheck.data.DebugLog
+import app.vibecheck.spotify.Artist
 import app.vibecheck.spotify.Release
 import app.vibecheck.spotify.Track
 import app.vibecheck.spotify.str
@@ -42,6 +43,21 @@ data class NewMusicState(
     /** When the last check finished. */
     val checkedAt: Long = 0L,
 )
+
+/** The same, after following [artist] or, without [follow], unfollowing them. */
+internal fun NewMusicState.withFollow(artist: Artist, follow: Boolean): NewMusicState {
+    if (follow) {
+        return if (artists.any { it.id == artist.id }) this else copy(artists = artists + FollowedArtist(artist.id, artist.name))
+    }
+    val left = artists.filter { it.id != artist.id }
+    val ids = left.mapTo(HashSet()) { it.id }
+    return copy(
+        artists = left,
+        // Their releases go too, unless another followed artist is on them.
+        leads = leads.filter { it.artistId in ids },
+        releases = releases.filter { r -> r.artistIds.any { it in ids } },
+    )
+}
 
 /** Keeps [NewMusicState] in a file on the phone. */
 class NewMusicStore(private val file: File) {

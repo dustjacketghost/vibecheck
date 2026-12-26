@@ -114,7 +114,7 @@ private val VoiceCommand.label: String
         VoiceCommand.ADD_LONG_TIME -> "Long + time"
     }
 
-/** Takes the swipe hint's place while voice commands are on: what can be said, what was just heard, or why the mic is off. */
+/** The line under the buttons while voice commands are on: what can be said, what was just heard, or why the mic is off. */
 @Composable
 internal fun VoiceLine(voice: VoiceState) {
     val colors = MaterialTheme.colorScheme
