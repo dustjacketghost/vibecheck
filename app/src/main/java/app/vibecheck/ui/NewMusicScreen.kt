@@ -3,6 +3,7 @@
 package app.vibecheck.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +63,8 @@ import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-/** What's being added to playlists: one song, or everything on a release. */
-private class Adding(val songs: List<Track>, val name: String, val detail: String)
+/** What's being added to playlists: one song, everything on a release or, without a [name], everything on the page. */
+private class Adding(val songs: List<Track>, val name: String?, val detail: String)
 
 /**
  * New releases by the artists you follow, newest first. The big button plays them in a normal
@@ -111,12 +112,31 @@ internal fun NewMusicScreen(
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             item(key = "button") {
-                when {
-                    listening -> BigButton("Now playing", Lucide.Play, onClick = onOpenSong)
-                    toHear.isNotEmpty() -> BigButton(
-                        if (toHear.size == 1) "VibeCheck 1 song" else "VibeCheck all ${toHear.size} songs",
-                        Lucide.Play,
-                        onClick = { onStart(page.session(toHear)) },
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val main = Modifier.weight(1.25f)
+                    when {
+                        listening -> BigButton("Now playing", Lucide.Play, main, onClick = onOpenSong)
+                        toHear.isNotEmpty() -> BigButton(
+                            if (toHear.size == 1) "VibeCheck 1 song" else "VibeCheck %,d".format(toHear.size),
+                            Lucide.Play,
+                            main,
+                            onClick = { onStart(page.session(toHear)) },
+                        )
+                    }
+                    // One song has its own button beside it.
+                    if (toHear.size > 1) {
+                        AddAllButton(enabled = page.progress == null, Modifier.weight(1f)) {
+                            adding = Adding(toHear, null, "All %,d songs on this page. Songs a playlist already has are left out.".format(toHear.size))
+                        }
+                    }
+                }
+                page.progress?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                 }
             }
@@ -133,7 +153,7 @@ internal fun NewMusicScreen(
                     ReleaseRows(
                         release,
                         open = release.id in opened,
-                        canAdd = !page.adding,
+                        canAdd = page.progress == null,
                         onOpen = { opened = if (release.id in opened) opened - release.id else opened + release.id },
                         onAdd = { adding = it },
                     )
@@ -154,6 +174,8 @@ internal fun NewMusicScreen(
             usual = page.usualPlace,
             exclude = null,
             verb = "Add to",
+            // So many songs shouldn't go anywhere that wasn't picked on purpose.
+            tickUsual = what.name != null,
             onDone = { places ->
                 adding = null
                 vm.rememberPlaces(places)
@@ -180,14 +202,14 @@ private fun dayName(date: String): String {
 }
 
 @Composable
-private fun BigButton(label: String, icon: ImageVector? = null, onClick: () -> Unit) {
+private fun BigButton(label: String, icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val accent = LocalAccent.current
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = Color.Transparent,
         contentColor = accent.onGradient,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(56.dp).background(accent.gradient, CircleShape),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).height(56.dp).background(accent.gradient, CircleShape),
     ) {
         Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
@@ -195,6 +217,26 @@ private fun BigButton(label: String, icon: ImageVector? = null, onClick: () -> U
                 Spacer(Modifier.width(10.dp))
             }
             Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun AddAllButton(enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.55f)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = Color.Transparent,
+        contentColor = color,
+        border = BorderStroke(1.5.dp, color),
+        modifier = modifier.padding(vertical = 4.dp).height(56.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Add all", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

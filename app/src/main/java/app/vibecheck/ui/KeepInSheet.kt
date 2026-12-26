@@ -78,7 +78,8 @@ internal fun KeepInSheet(
 
 /**
  * A list of the places songs can go, to tick one or several: playlists you can add to, and Liked
- * Songs. The [usual] place comes first and starts ticked, then the playlists picked last.
+ * Songs. The [usual] place comes first and, with [tickUsual], starts ticked. Then come the
+ * playlists picked last.
  * [exclude] is the id of a playlist to leave out, and [verb] starts the button's label.
  */
 @Composable
@@ -89,12 +90,13 @@ internal fun PlacesSheet(
     usual: Playlist?,
     exclude: String?,
     verb: String,
+    tickUsual: Boolean = true,
     onDone: (List<Playlist>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val lately = remember { vm.keptInLately.toMap() }
-    var ticked by remember { mutableStateOf(setOfNotNull(usual?.id)) }
+    var ticked by remember { mutableStateOf(if (tickUsual) setOfNotNull(usual?.id) else emptySet()) }
     var query by remember { mutableStateOf("") }
 
     val places = remember(vm.playlists, usual, exclude) {

@@ -126,6 +126,14 @@ class PretendSpotify : Spotify {
         return changed(playlistId)
     }
 
+    override suspend fun addAllToPlaylist(playlistId: String, trackUris: List<String>) {
+        called("addAllToPlaylist")
+        if (playlistId in locked) throw SpotifyException(403, null, "You can't change that playlist.")
+        if (trackUris.size > 100) throw SpotifyException(400, null, "Too many songs")
+        playlists.getValue(playlistId) += trackUris
+        changed(playlistId)
+    }
+
     override suspend fun removeFromPlaylist(playlistId: String, trackUri: String): String? {
         called("removeFromPlaylist")
         if (playlistId in locked) throw SpotifyException(403, null, "You can't change that playlist.")
