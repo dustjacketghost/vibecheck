@@ -9,10 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.vibecheck.background.BackgroundChecks
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.ListenStats
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SavedPlaylists
 import app.vibecheck.session.CarService
@@ -47,7 +49,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val playlistCache = PlaylistCache(app)
     private val heardSongs = HeardSongs(app)
     private val client = SpotifyClient.get(app)
-    private val playlistLoader = PlaylistLoader(client, playlistCache)
+    private val playlistLoader = PlaylistLoader(client, playlistCache, PlaylistWatch(app))
 
     var clientId by mutableStateOf(prefs.clientId)
         private set
@@ -138,6 +140,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.defaultPlaylistName = playlist.name
         reloadSongs = false
         refreshHeardCount()
+        // Until a bell is tapped, the Listen playlist is the one being watched.
+        missing.refreshWatched()
         VibeCheckWidget.refreshIdle(getApplication<Application>())
         CarService.refresh()
     }
@@ -337,6 +341,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (error == null) {
                 loggedIn = true
                 loadPlaylists()
+                BackgroundChecks.schedule(getApplication<Application>())
             } else {
                 message = error
             }
@@ -346,10 +351,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- The other pages ----------
 
     /** History: the list, its limits, and putting songs back. */
-    val historyPage = HistoryPage(viewModelScope, prefs, client, playlistCache, playlistLoader, { playlists }, { keepers }, { message = it })
+    val historyPage = HistoryPage(viewModelScope, prefs, client, playlistLoader, { playlists }, { keepers }, { message = it })
 
     /** Stats: the report and its genres. */
     val stats = StatsPage(viewModelScope, prefs, client) { message = it }
+
+    /** Songs that went missing from the playlists being watched, and which playlists those are. */
+    val missing = MissingPage(app, viewModelScope, prefs, playlistLoader) { message = it }
+
+    init {
+        if (loggedIn) BackgroundChecks.schedule(app)
+    }
 
     /** Finding and installing a newer VibeCheck. */
     val updates = AppUpdates(viewModelScope, prefs)
@@ -380,6 +392,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         DebugLog.i("Clean-up is ${if (cleanUp) "on" else "off"} after restoring a backup")
         refreshHeardCount()
         historyPage.settingsRestored()
+        missing.settingsRestored()
         stats.settingsRestored()
         VibeCheckWidget.refreshIdle(getApplication<Application>())
         CarService.refresh()
@@ -394,6 +407,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         historyPage.deleteAll()
         heardCount = 0
         viewModelScope.launch { heardSongs.clearAll() }
+        missing.forget()
         loggedIn = false
         forgetPlaylists()
     }

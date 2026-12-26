@@ -5,7 +5,9 @@ import app.vibecheck.data.HistoryLog
 import app.vibecheck.data.KeptPlace
 import app.vibecheck.data.Listen
 import app.vibecheck.data.HeardSongs
+import app.vibecheck.data.MissingSongs
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.StatsLog
 import app.vibecheck.data.withKeptPlaces
 import app.vibecheck.spotify.Device
@@ -240,6 +242,11 @@ class PretendHost(override val spotify: PretendSpotify = PretendSpotify()) : Ses
     override val history = PretendHistory()
     override val stats = PretendStats()
     override val heard = HeardSongs(File(folder, "heard-songs"))
+    val ownRemovals = HeardSongs(File(folder, "own-removals"))
+    val missing = MissingSongs(File(folder, "missing-songs.json"))
+    /** The playlists being watched for missing songs, and since when. */
+    val watched = ConcurrentHashMap<String, Long>()
+    override val watch = PlaylistWatch(missing, ownRemovals) { watched[it] }
     @Volatile var nudges = 0
 
     override fun now() = System.nanoTime() / 1_000_000

@@ -188,6 +188,17 @@ class Prefs(context: Context) {
         get() = sp.getString("keepers_id", null)
         set(value) = sp.edit(commit = true) { putString("keepers_id", value) }
 
+    /**
+     * The playlists VibeCheck watches for missing songs, by id, and since when (milliseconds since
+     * 1970). Until a bell is tapped, that's just the one Listen plays.
+     */
+    var watchedPlaylists: Map<String, Long>
+        get() = sp.getStringSet("watched_playlists", null)?.associate { it.substringBefore(' ') to (it.substringAfter(' ').toLongOrNull() ?: 0L) }
+            ?: setOfNotNull(defaultPlaylistId).associateWith { 0L }
+        set(value) = sp.edit { putStringSet("watched_playlists", value.mapTo(HashSet()) { (id, since) -> "$id $since" }) }
+
+    fun forgetWatchedPlaylists() = sp.edit { remove("watched_playlists") }
+
     /** Whether the one-time tip about holding Listen is done with. */
     var holdListenTipDone: Boolean
         get() = sp.getBoolean("hold_listen_tip_done", false)
@@ -329,6 +340,6 @@ class Prefs(context: Context) {
             "default_playlist", "default_playlist_name", "keepers_id", "kept_in_lately",
         )
         val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, "genres_from_musicbrainz")
-        val BACKED_UP_LISTS = listOf("hidden_stats")
+        val BACKED_UP_LISTS = listOf("hidden_stats", "watched_playlists")
     }
 }

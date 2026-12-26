@@ -134,6 +134,14 @@ class PlaylistCache(private val dir: File) {
 
     fun has(playlistId: String): Boolean = fileFor(playlistId).exists()
 
+    /** When the saved copy was last known to match Spotify, in milliseconds since 1970. 0 if there's none. */
+    fun lastSeen(playlistId: String): Long = fileFor(playlistId).lastModified()
+
+    /** Notes that the saved copy still matches Spotify. */
+    fun stillRight(playlistId: String) {
+        fileFor(playlistId).setLastModified(System.currentTimeMillis())
+    }
+
     fun delete(playlistId: String) {
         fileFor(playlistId).delete()
         removalsFileFor(playlistId).delete()
@@ -149,40 +157,40 @@ class PlaylistCache(private val dir: File) {
 
     private fun removalsFileFor(playlistId: String) = File(dir, "${nameFor(playlistId)}.removed.json")
 
-    private fun toJson(e: PlaylistEntry) = JSONObject()
-        .put("id", e.track.id)
-        .put("uri", e.track.uri)
-        .put("name", e.track.name)
-        .put("artists", e.track.artists)
-        .put("durationMs", e.track.durationMs)
-        .put("image", e.track.imageUrl ?: "")
-        .put("explicit", e.track.explicit) // left out when it isn't known
-        .put("artistIds", e.track.artistIds.joinToString("|").ifEmpty { null }) // left out when there are none
-        .put("position", e.position)
-        .put("addedAt", e.addedAt)
-        .put("album", e.album)
-        .put("releaseDate", e.releaseDate)
-
-    private fun fromJson(o: JSONObject) = PlaylistEntry(
-        track = Track(
-            id = o.getString("id"),
-            uri = o.getString("uri"),
-            name = o.optString("name"),
-            artists = o.optString("artists"),
-            durationMs = o.optLong("durationMs"),
-            imageUrl = o.optString("image").ifEmpty { null },
-            explicit = if (o.has("explicit")) o.optBoolean("explicit") else null,
-            artistIds = o.optString("artistIds").split('|').filter { it.isNotEmpty() },
-        ),
-        position = o.getInt("position"),
-        addedAt = o.optString("addedAt"),
-        album = o.optString("album"),
-        releaseDate = o.optString("releaseDate"),
-    )
-
     companion object {
         /** Bump when the saved format changes, so old copies are ignored. */
         private const val FORMAT = 1
+
+        internal fun toJson(e: PlaylistEntry) = JSONObject()
+            .put("id", e.track.id)
+            .put("uri", e.track.uri)
+            .put("name", e.track.name)
+            .put("artists", e.track.artists)
+            .put("durationMs", e.track.durationMs)
+            .put("image", e.track.imageUrl ?: "")
+            .put("explicit", e.track.explicit) // left out when it isn't known
+            .put("artistIds", e.track.artistIds.joinToString("|").ifEmpty { null }) // left out when there are none
+            .put("position", e.position)
+            .put("addedAt", e.addedAt)
+            .put("album", e.album)
+            .put("releaseDate", e.releaseDate)
+
+        internal fun fromJson(o: JSONObject) = PlaylistEntry(
+            track = Track(
+                id = o.getString("id"),
+                uri = o.getString("uri"),
+                name = o.optString("name"),
+                artists = o.optString("artists"),
+                durationMs = o.optLong("durationMs"),
+                imageUrl = o.optString("image").ifEmpty { null },
+                explicit = if (o.has("explicit")) o.optBoolean("explicit") else null,
+                artistIds = o.optString("artistIds").split('|').filter { it.isNotEmpty() },
+            ),
+            position = o.getInt("position"),
+            addedAt = o.optString("addedAt"),
+            album = o.optString("album"),
+            releaseDate = o.optString("releaseDate"),
+        )
 
         /**
          * [entries] with the items at the places in [removed] (lowest first) taken out, and
