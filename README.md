@@ -56,7 +56,7 @@ Every push to `main` that's signed with the app's key (see below) becomes a rele
 
 ### Updates
 
-VibeCheck checks GitHub for a new release when you open it, at most once an hour, and you can tap **Check for updates** in Settings, on the App tab, to check right away. When there's one, a bar on the home screen and the same row in Settings show an **Update** button, and tapping beside the button lists what's new since your version. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
+VibeCheck checks GitHub for a new release when you open it, at most once an hour, and you can tap **Check for updates** in Settings, on the App tab, to check right away. When there's one, a bar on the home screen and the same row in Settings show an **Update** button, and tapping beside the button lists what's new since your version. **Check again** in Settings looks for one newer still. **Update** always looks for the newest version first. VibeCheck downloads it, checks that it came from this repository's releases and matches GitHub's SHA-256 fingerprint, and hands it to Android's installer. The first time, Android asks you to allow VibeCheck to install apps.
 
 ### Using it in the car
 
