@@ -9,13 +9,12 @@ import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SongHistory
-import app.vibecheck.data.inWords
 import app.vibecheck.newmusic.NewMusic
 import app.vibecheck.newmusic.NewMusicState
+import app.vibecheck.newmusic.SongAdder
+import app.vibecheck.newmusic.addedNote
 import app.vibecheck.newmusic.fromLast
 import app.vibecheck.session.NEW_MUSIC
-import app.vibecheck.session.NEW_MUSIC_KEPT
-import app.vibecheck.session.PlaylistContents
 import app.vibecheck.session.PlaylistLoader
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SortOrder
@@ -60,27 +59,22 @@ class NewMusicPage internal constructor(
     var allowed by mutableStateOf(prefs.canSeeFollowed)
         private set
 
-    /** Songs that have left the page: skipped here, or kept or skipped before in a playlist. */
+    /** Songs that have left the page: kept, skipped or added to a playlist here, or kept or skipped before in a playlist. */
     private var gone by mutableStateOf<Set<String>>(emptySet())
-
-    /** Songs kept or added from here. They stay on the page with a tick. */
-    var kept by mutableStateOf<Set<String>>(emptySet())
-        private set
 
     var notice by mutableStateOf<NewMusicNotice?>(null)
 
-    /** True while songs are being added to playlists. */
-    var adding by mutableStateOf(false)
+    /** What's going on while songs are being added to playlists or taken back out. Null when nothing is. */
+    var progress by mutableStateOf<String?>(null)
         private set
 
     /** The releases to show, newest first, each with only the songs that are still on the page. */
     fun shown(state: NewMusicState): List<Release> = state.releases.fromLast(days, LocalDate.now())
-        .map { r -> r.copy(songs = r.songs.filter { it.uri in kept || it.uri !in gone }) }
+        .map { r -> r.copy(songs = r.songs.filter { it.uri !in gone }) }
         .filter { it.songs.isNotEmpty() }
 
-    /** The songs of [releases] still to hear, each once, in the order they play. */
-    fun toHear(releases: List<Release>): List<Track> =
-        releases.flatMap { it.songs }.filter { it.uri !in kept }.distinctBy { it.uri }
+    /** The songs of [releases], each once, in the order they play. */
+    fun toHear(releases: List<Release>): List<Track> = releases.flatMap { it.songs }.distinctBy { it.uri }
 
     /** Call when VibeCheck opens: shows what was found before and checks for more if it's been a while. */
     fun open(context: Context) {
@@ -104,12 +98,7 @@ class NewMusicPage internal constructor(
         scope.launch {
             try {
                 val history = withContext(Dispatchers.IO) { SongHistory.all() }
-                val (here, elsewhere) = history.partition { it.sourceId == NEW_MUSIC.id }
-                // A keep that was undone in History isn't in its playlist any more.
-                val unkept = here.filter { !it.kept }.mapTo(HashSet()) { it.trackUri }
-                val done = heardSongs.load(NEW_MUSIC.id)
-                kept = heardSongs.load(NEW_MUSIC_KEPT) - unkept
-                gone = done + elsewhere.map { it.trackUri }
+                gone = heardSongs.load(NEW_MUSIC.id) + history.filter { it.sourceId != NEW_MUSIC.id }.map { it.trackUri }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -131,81 +120,54 @@ class NewMusicPage internal constructor(
 
     val usualPlace: Playlist get() = keepers() ?: Playlist.LikedSongs
 
-    /** Adds [songs] to each of [places], leaving out the ones already there. [what] names them in the note. */
-    fun add(songs: List<Track>, what: String, places: List<Playlist>) {
-        if (adding || songs.isEmpty() || places.isEmpty()) return
-        adding = true
-        // In line with a session's own changes, so two of them never touch a playlist at the same time.
-        TidyQueue.add {
-            val added = ArrayList<Pair<Playlist, Track>>()
-            val new = songs.filter { it.uri !in kept }
-            try {
-                for (place in places) {
-                    val contents = PlaylistContents(client, playlistLoader, place)
-                    for (song in songs) {
-                        if (addOne(place, contents, song.uri)) added += place to song
-                    }
-                }
-                songs.forEach { markKept(it.uri) }
-                val names = places.map { it.name }.inWords()
-                notice = when {
-                    added.isEmpty() -> NewMusicNotice("“$what” is already in $names")
-                    else -> NewMusicNotice("Added “$what” to $names") { takeBack(added, new) }
-                }
-                DebugLog.i("New music: added ${added.size} songs without a session")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                DebugLog.e("New music: couldn't add everything", e)
-                val some = if (added.isEmpty()) "" else " ${added.size} of ${songs.size * places.size} were added."
-                notice = NewMusicNotice(
-                    "Couldn't add “$what”: ${e.message?.trimEnd('.')}.$some",
-                    if (added.isEmpty()) null else ({ takeBack(added, emptyList()) }),
-                )
-            } finally {
-                adding = false
-                refreshSongs()
+    private val adder = SongAdder(client, playlistLoader)
+
+    /**
+     * Adds [songs] to each of [places], leaving out the ones already there. A song leaves the page
+     * once it's in all of them, and Undo brings it back. [from] names the song or release in the
+     * note, or is null for everything on the page.
+     */
+    fun add(songs: List<Track>, from: String?, places: List<Playlist>) {
+        if (songs.isEmpty() || places.isEmpty()) return
+        change("Adding…") {
+            val outcome = adder.add(songs, places) { progress = it }
+            val left = heardSongs.load(NEW_MUSIC.id)
+            outcome.done.map { it.uri }.distinct().filter { it !in left }.forEach { heardSongs.add(NEW_MUSIC.id, it) }
+            val undo = if (outcome.added.isEmpty() && outcome.done.isEmpty()) null else ({ takeBack(outcome) })
+            val problem = outcome.problem
+            notice = if (problem == null) {
+                NewMusicNotice(addedNote(songs, from, places.map { it.name }, outcome.added.size), undo)
+            } else {
+                val some = if (outcome.added.isEmpty()) "Nothing was added" else "${outcome.added.size} of ${songs.size * places.size} were added before it stopped"
+                NewMusicNotice("$some: ${problem.message ?: "Spotify couldn't be reached."}", undo)
             }
+            DebugLog.i("New music: added ${outcome.added.size} songs without a session, ${songs.size} picked for ${places.size} places")
         }
     }
 
-    /** False if the song was there already. Spotify takes out every copy at once, so a second one would make Undo remove both. */
-    private suspend fun addOne(place: Playlist, contents: PlaylistContents, uri: String): Boolean {
-        if (place.isLikedSongs) {
-            if (client.isInLibrary(uri)) return false
-            client.saveToLibrary(uri)
-            return true
+    /** Undo: takes the songs out of their playlists again, and puts them back on the page. */
+    private fun takeBack(outcome: SongAdder.Outcome) = change("Taking songs back out…") {
+        // First, so that none is lost if Spotify stops halfway. Adding them again leaves out the ones still there.
+        outcome.done.forEach { heardSongs.remove(NEW_MUSIC.id, it.uri) }
+        try {
+            adder.takeBack(outcome.added) { progress = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.e("New music: couldn't undo adding songs", e)
+            notice = NewMusicNotice("Couldn't take every song back out: ${e.message}")
         }
-        if (contents.has(uri)) return false
-        client.addToPlaylist(place.id, uri)
-        contents.added(uri)
-        return true
     }
 
-    private suspend fun markKept(uri: String) {
-        if (uri !in heardSongs.load(NEW_MUSIC_KEPT)) heardSongs.add(NEW_MUSIC_KEPT, uri)
-        if (uri !in heardSongs.load(NEW_MUSIC.id)) heardSongs.add(NEW_MUSIC.id, uri)
-    }
-
-    private fun takeBack(added: List<Pair<Playlist, Track>>, untick: List<Track>) {
-        if (adding) return
-        adding = true
+    /** One change to playlists at a time, in line with a session's own, so two never touch a playlist at once. */
+    private fun change(doing: String, work: suspend () -> Unit) {
+        if (progress != null) return
+        progress = doing
         TidyQueue.add {
             try {
-                for ((place, song) in added) {
-                    if (place.isLikedSongs) client.removeFromLibrary(song.uri) else client.removeFromPlaylist(place.id, song.uri)
-                }
-                for (song in untick) {
-                    heardSongs.remove(NEW_MUSIC_KEPT, song.uri)
-                    heardSongs.remove(NEW_MUSIC.id, song.uri)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                DebugLog.e("New music: couldn't undo adding songs", e)
-                notice = NewMusicNotice("Couldn't take every song back out: ${e.message}")
+                work()
             } finally {
-                adding = false
+                progress = null
                 refreshSongs()
             }
         }
@@ -221,6 +183,5 @@ class NewMusicPage internal constructor(
         NewMusic.clear(context)
         allowed = false
         gone = emptySet()
-        kept = emptySet()
     }
 }

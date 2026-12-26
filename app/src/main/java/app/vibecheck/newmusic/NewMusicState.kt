@@ -162,3 +162,32 @@ fun List<Release>.fromLast(days: Int, today: LocalDate): List<Release> {
     val first = today.minusDays(days.toLong())
     return filter { r -> releaseDay(r.date)?.let { it >= first && it <= today } == true }
 }
+
+/**
+ * How far the checks have come, in words. Null if there's nothing to tell yet. Artists MusicBrainz
+ * has don't have to wait for their turn: what's new by them is on its list, and is looked up first.
+ */
+internal fun checkedSoFar(state: NewMusicState): String? {
+    val total = state.artists.size
+    if (total == 0) return null
+    val (listed, others) = state.artists.partition { it.musicBrainzId != null }
+    val pace = "about ${NewMusicFinder.ARTISTS_A_DAY} a day"
+    val checked = others.count { it.checkedAt > 0L }
+    val rest = when {
+        checked == others.size -> "They've all been checked in Spotify, and are checked again in turn."
+        else -> "Those are checked in Spotify one by one, $pace: %,d of %,d so far.".format(checked, others.size)
+    }
+    // Until its list has been read, MusicBrainz can't tell anything.
+    if (state.listedAt == 0L || listed.isEmpty()) {
+        val all = state.artists.count { it.checkedAt > 0L }
+        return "Checked %,d of the %,d artists you follow so far, $pace.".format(all, total)
+    }
+    val known = "MusicBrainz's list of new releases covers %,d of the %,d artists you follow.".format(listed.size, total)
+    val waiting = state.leads.distinctBy { it.artistId }.size
+    val queue = when (waiting) {
+        0 -> ""
+        1 -> " One of them has something new that's still to be looked up."
+        else -> " %,d of them have something new that's still to be looked up.".format(waiting)
+    }
+    return if (others.isEmpty()) known + queue else "$known$queue It doesn't have the other %,d. $rest".format(others.size)
+}

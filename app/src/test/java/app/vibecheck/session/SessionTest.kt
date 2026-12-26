@@ -935,7 +935,6 @@ class SessionTest {
         playing("c"); cleanUpDone()
         assertEquals(listOf(song("old"), song("b")), songs("keep"))
         assertEquals(setOf(song("earlier"), song("a"), song("b")), heard(NEW_MUSIC.id))
-        assertEquals(setOf(song("b")), heard(NEW_MUSIC_KEPT))
         assertEquals(0, spotify.calls.count { it == "removeFromPlaylist" })
         assertTrue(host.history.items.values.none { it.removed })
 
@@ -943,7 +942,6 @@ class SessionTest {
         playing("b"); cleanUpDone()
         assertEquals(listOf(song("old")), songs("keep"), "Undo takes the kept song back out")
         assertEquals(setOf(song("earlier"), song("a")), heard(NEW_MUSIC.id))
-        assertTrue(heard(NEW_MUSIC_KEPT).isEmpty())
         stop(runner, result)
     }
 
@@ -954,7 +952,6 @@ class SessionTest {
         playing("a"); runner.send(Command.Keep)
         playing("b"); cleanUpDone()
         assertTrue(heard(NEW_MUSIC.id).isEmpty())
-        assertTrue(heard(NEW_MUSIC_KEPT).isEmpty())
         stop(runner, result)
     }
 

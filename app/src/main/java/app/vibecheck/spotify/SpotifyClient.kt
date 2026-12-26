@@ -214,6 +214,11 @@ class SpotifyClient private constructor(
             .also { ownRemovals.remove(playlistId, trackUri) }
     }
 
+    override suspend fun addAllToPlaylist(playlistId: String, trackUris: List<String>) {
+        call("POST", "/playlists/$playlistId/items", body = JSONObject().put("uris", JSONArray(trackUris)))
+        trackUris.forEach { ownRemovals.remove(playlistId, it) }
+    }
+
     /**
      * Removes a song from a playlist. Only works on playlists you own or collaborate on.
      * Returns the playlist's new version tag, if Spotify sent one.

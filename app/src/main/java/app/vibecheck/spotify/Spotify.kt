@@ -27,6 +27,9 @@ interface Spotify {
      */
     suspend fun addToPlaylist(playlistId: String, trackUri: String, position: Int? = null): String?
 
+    /** Adds songs to the end of a playlist, at most 100 at once. */
+    suspend fun addAllToPlaylist(playlistId: String, trackUris: List<String>)
+
     /**
      * Removes a song from a playlist. Only works on playlists you own or collaborate on. Spotify
      * takes out every copy of the song. Returns the playlist's new version tag, if Spotify sent one.
