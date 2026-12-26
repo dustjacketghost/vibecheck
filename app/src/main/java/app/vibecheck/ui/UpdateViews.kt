@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +74,13 @@ internal fun UpdateBar(info: UpdateInfo, vm: MainViewModel, listening: Boolean) 
             Box(
                 Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(accent.gradient),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Lucide.Update, contentDescription = null, tint = accent.onGradient, modifier = Modifier.size(22.dp)) }
+            ) {
+                if (vm.updates.findingNewest) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = accent.onGradient, strokeWidth = 2.5.dp)
+                } else {
+                    Icon(Lucide.Update, contentDescription = null, tint = accent.onGradient, modifier = Modifier.size(22.dp))
+                }
+            }
             UpdateText(info, vm, listening, open, Modifier.weight(1f))
             UpdateAction(vm, listening)
         }
@@ -84,7 +91,7 @@ internal fun UpdateBar(info: UpdateInfo, vm: MainViewModel, listening: Boolean) 
 
 /**
  * The updates row in Settings. Tapping it checks, and the row itself shows the answer: up to date,
- * or a new version with its Update button.
+ * or a new version with its Update button. Check again looks for one newer still.
  */
 @Composable
 internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
@@ -108,14 +115,20 @@ internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when {
-                info == null && vm.updates.checkingForUpdate ->
+                vm.updates.checkingForUpdate || vm.updates.findingNewest ->
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
                 info == null && vm.updates.updateCheck == UpdateCheck.UP_TO_DATE ->
                     Icon(Lucide.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
                 else -> Icon(Lucide.Update, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
             }
             if (info != null) {
-                UpdateText(info, vm, listening, open, Modifier.weight(1f))
+                val answer = when {
+                    vm.updates.checkingForUpdate -> "Checking for a newer one…"
+                    vm.updates.updateCheck == UpdateCheck.STILL_NEWEST -> "Still the newest. Checked just now."
+                    vm.updates.updateCheck == UpdateCheck.FAILED -> "Couldn't check. ${vm.updates.updateCheckProblem}"
+                    else -> null
+                }
+                UpdateText(info, vm, listening, open, Modifier.weight(1f), answer)
                 UpdateAction(vm, listening)
             } else {
                 val (title, detail) = when {
@@ -128,6 +141,14 @@ internal fun UpdateRow(vm: MainViewModel, listening: Boolean) {
             }
         }
         vm.updates.updateProgress?.let { FadeProgress(it, Modifier.padding(start = 36.dp, top = 10.dp)) }
+        if (info != null && !vm.updates.checkingForUpdate && !vm.updates.findingNewest && vm.updates.updateProgress == null) {
+            // Its own padding lines the words up with the title above.
+            TextButton(
+                onClick = { vm.updates.checkForUpdate(force = true) },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.padding(start = 24.dp),
+            ) { Text("Check again") }
+        }
         if (info != null && open) WhatsNew(info, Modifier.padding(top = 12.dp))
     }
 }
@@ -137,8 +158,16 @@ private fun Modifier.whatsNewToggle(info: UpdateInfo, open: Boolean, onToggle: (
     if (info.changes.isEmpty()) this
     else clickable(onClickLabel = if (open) "Hide what's new" else "See what's new", onClick = onToggle)
 
+/** The version and how it's going. [answer] is what Check again in Settings found, when it has just been tapped. */
 @Composable
-private fun UpdateText(info: UpdateInfo, vm: MainViewModel, listening: Boolean, open: Boolean, modifier: Modifier) {
+private fun UpdateText(
+    info: UpdateInfo,
+    vm: MainViewModel,
+    listening: Boolean,
+    open: Boolean,
+    modifier: Modifier,
+    answer: String? = null,
+) {
     val context = LocalContext.current
     val size = if (info.bytes > 0) Formatter.formatShortFileSize(context, info.bytes) else null
     val progress = vm.updates.updateProgress
@@ -147,8 +176,10 @@ private fun UpdateText(info: UpdateInfo, vm: MainViewModel, listening: Boolean, 
     val (title, detail) = when {
         progress != null && progress >= 1f -> "Installing ${info.version}" to "Android may ask you to confirm"
         progress != null -> "Downloading ${info.version}" to "${(progress * 100).roundToInt()}%" + (size?.let { " of $it" } ?: "")
+        vm.updates.findingNewest -> "Finding the newest" to "Just a moment"
         // Installing restarts VibeCheck, which would cut the session off.
-        listening -> "${info.version} is ready" to "Stop listening first, then update"
+        listening -> "${info.version} is ready" to listOfNotNull(answer, "Stop listening first, then update").joinToString(" ")
+        answer != null -> "${info.version} is ready" to answer
         problem != null -> "That didn't work" to problem
         open || info.changes.isEmpty() -> "${info.version} is ready" to youHave
         else -> "${info.version} is ready" to "See what's new"
@@ -170,7 +201,7 @@ private fun TitleAndDetail(title: String, detail: String, modifier: Modifier) {
     }
 }
 
-/** The Update button, or Try again after a problem. Hidden while downloading or listening. */
+/** The Update button, or Try again after a problem. Hidden while finding, downloading or listening. */
 @Composable
 private fun UpdateAction(vm: MainViewModel, listening: Boolean) {
     val context = LocalContext.current
@@ -180,7 +211,7 @@ private fun UpdateAction(vm: MainViewModel, listening: Boolean) {
         if (context.packageManager.canRequestPackageInstalls()) vm.updates.installUpdate(context) else askForPermission = true
     }
     when {
-        listening || vm.updates.updateProgress != null -> Unit
+        listening || vm.updates.findingNewest || vm.updates.updateProgress != null -> Unit
         vm.updates.updateProblem != null -> TextButton(onClick = start) { Text("Try again") }
         else -> Box(
             Modifier
