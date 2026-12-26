@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleLoginRedirect(intent)
             handleListen(intent)
+            handleMissing(intent)
             // Off the main thread, because deleting files can take a moment.
             Thread { Covers.deleteOldSavedCovers(applicationContext) }.start()
         }
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleLoginRedirect(intent)
         handleListen(intent)
+        handleMissing(intent)
     }
 
     override fun onResume() {
@@ -70,7 +72,15 @@ class MainActivity : ComponentActivity() {
         if (vm.loggedIn && !Session.ui.value.running) vm.listenRequested = true
     }
 
+    /** A tap on the notification about missing songs opens the list of them. */
+    private fun handleMissing(intent: Intent?) {
+        if (intent?.action != ACTION_MISSING) return
+        intent.action = Intent.ACTION_MAIN
+        vm.missing.open = true
+    }
+
     companion object {
+        const val ACTION_MISSING = "app.vibecheck.MISSING"
         const val ACTION_LISTEN = "app.vibecheck.LISTEN"
         const val EXTRA_WIDGET_KEY = "app.vibecheck.WIDGET_KEY"
     }

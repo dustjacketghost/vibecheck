@@ -8,6 +8,7 @@ import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.HistoryLog
 import app.vibecheck.data.ListenStats
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.StatsLog
@@ -26,6 +27,7 @@ class PhoneSessionHost(context: Context) : SessionHost {
     override val history: HistoryLog = SongHistory
     override val stats: StatsLog = ListenStats
     override val heard = HeardSongs(this.context)
+    override val watch = PlaylistWatch(this.context)
 
     override fun now() = SystemClock.elapsedRealtime()
 

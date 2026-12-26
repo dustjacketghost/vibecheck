@@ -2,6 +2,8 @@ package app.vibecheck.spotify
 
 import android.content.Context
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.HeardSongs
+import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -23,7 +25,11 @@ import java.time.format.FormatStyle
 import java.util.concurrent.TimeUnit
 
 /** A small Spotify Web API client. One shared instance, so token refreshes never overlap. */
-class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
+class SpotifyClient private constructor(
+    private val prefs: Prefs,
+    /** Which songs VibeCheck took out of which playlist, so they're never taken for missing. */
+    private val ownRemovals: HeardSongs,
+) : Spotify {
 
     private val http = Http.shared.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -201,6 +207,8 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
         val body = JSONObject().put("uris", JSONArray().put(trackUri))
         if (position != null) body.put("position", position)
         return snapshotOf(call("POST", "/playlists/$playlistId/items", body = body))
+            // Back in the playlist, so if it ever leaves again, that's news.
+            .also { ownRemovals.remove(playlistId, trackUri) }
     }
 
     /**
@@ -209,7 +217,14 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
      */
     override suspend fun removeFromPlaylist(playlistId: String, trackUri: String): String? {
         val body = JSONObject().put("items", JSONArray().put(JSONObject().put("uri", trackUri)))
-        return snapshotOf(call("DELETE", "/playlists/$playlistId/items", body = body))
+        // Noted first: if the connection drops, Spotify may have taken the song out all the same.
+        ownRemovals.add(playlistId, trackUri)
+        try {
+            return snapshotOf(call("DELETE", "/playlists/$playlistId/items", body = body))
+        } catch (e: SpotifyException) {
+            if (e.status in 400..499) ownRemovals.remove(playlistId, trackUri)
+            throw e
+        }
     }
 
     private fun snapshotOf(text: String?): String? = runCatching { JSONObject(text.orEmpty()).str("snapshot_id") }.getOrNull()
@@ -502,7 +517,7 @@ class SpotifyClient private constructor(private val prefs: Prefs) : Spotify {
 
         fun get(context: Context): SpotifyClient =
             instance ?: synchronized(this) {
-                instance ?: SpotifyClient(Prefs(context)).also { instance = it }
+                instance ?: SpotifyClient(Prefs(context), PlaylistWatch.ownRemovals(context)).also { instance = it }
             }
     }
 }

@@ -60,7 +60,7 @@ internal class PlaylistTidier(
 
     /** Every song as loaded, in playlist order, and the version tag of the copy saved on the phone. */
     private val cache = host.songs
-    private val loader = PlaylistLoader(spotify, cache)
+    private val loader = PlaylistLoader(spotify, cache, host.watch)
     /** What each playlist songs were kept in already holds, so a song is never added twice. Not used for Liked Songs. */
     private val contents = HashMap<String, PlaylistContents>()
     private var allEntries: List<PlaylistEntry> = emptyList()
@@ -256,10 +256,9 @@ internal class PlaylistTidier(
         if (itemsNow != itemsBefore - 1 - others.size) {
             // The count doesn't fit either way, so the playlist was changed elsewhere too. Putting
             // the copies back is the safe side: at worst the song is in once too often. The saved
-            // copy can't be trusted any more, so the next session loads the songs fresh.
-            DebugLog.e("Playlist holds ${itemsNow ?: "an unknown number of"} items after a removal, expected ${itemsBefore - 1 - others.size}; dropping the saved songs")
+            // copy can't be kept in step any more, so the next session checks what changed.
+            DebugLog.e("Playlist holds ${itemsNow ?: "an unknown number of"} items after a removal, expected ${itemsBefore - 1 - others.size}; the next session checks what changed")
             savedSnapshot = null
-            cache.delete(playlist.id)
         }
         DebugLog.i("Song ${d.index + 1} is in the playlist ${others.size + 1} times; putting the other ${others.size} back")
         var snapshot = afterRemoval
@@ -318,9 +317,9 @@ internal class PlaylistTidier(
             }
             if (entry == null) {
                 if (item.sourceId == playlist.id) {
-                    // The song was taken out in an earlier session, so the saved copy can't be kept in step.
+                    // The song was taken out in an earlier session, so the saved copy can't be kept in
+                    // step. The next load finds out what changed.
                     savedSnapshot = null
-                    cache.delete(playlist.id)
                 }
                 command.done.complete(false)
                 return
