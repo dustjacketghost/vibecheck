@@ -3,6 +3,7 @@ package app.vibecheck.session
 import app.vibecheck.data.HeardSongs
 import app.vibecheck.data.HistoryLog
 import app.vibecheck.data.PlaylistCache
+import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.StatsLog
 import app.vibecheck.spotify.Spotify
 
@@ -19,6 +20,8 @@ interface SessionHost {
     val stats: StatsLog
     /** The songs already kept or skipped in each playlist, which Listen leaves out. */
     val heard: HeardSongs
+    /** Notes songs that have gone missing from the playlists being watched. */
+    val watch: PlaylistWatch
 
     /** Milliseconds on a clock that keeps counting while the phone sleeps and never jumps. */
     fun now(): Long

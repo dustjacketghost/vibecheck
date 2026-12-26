@@ -112,9 +112,9 @@ class PlaylistLoaderTest {
     }
 
     @Test fun missingSongsAreNamedInTheDebugLog() = runBlocking {
-        val notes = PlaylistLoader.missingNote("P", saved = listOf("a", "b", "c").mapIndexed { i, n -> entry(n, i) }, savedTotal = 3, now = listOf(entry("b", 0)), total = 1)
+        val notes = PlaylistLoader.missingNote("P", saved = listOf("a", "b", "c").mapIndexed { i, n -> entry(n, i) }, now = listOf(entry("b", 0)), unplayable = false)
         assertEquals("2 saved songs are no longer in P: Song a by Artist (was number 1, a); Song c by Artist (was number 3, c)", notes)
-        assertNull(PlaylistLoader.missingNote("P", listOf(entry("a", 0)), 1, listOf(entry("a", 0), entry("b", 1)), 2))
+        assertNull(PlaylistLoader.missingNote("P", listOf(entry("a", 0)), listOf(entry("a", 0), entry("b", 1)), unplayable = false))
     }
 
     private fun entry(name: String, position: Int) = PlaylistEntry(spotify.track(song(name)), position, "", "", "")

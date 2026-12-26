@@ -443,6 +443,7 @@ class SessionTest {
 
     @Test fun removalsAreNotedWithoutWritingEverySongAgain() = runBlocking {
         spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"))
+        host.watched["src"] = 0L
         val (runner, result) = start(Playlist.LikedSongs)
         playing("a")
         val before = host.savedSongsFile("src.json").readText()
@@ -464,6 +465,7 @@ class SessionTest {
         val (runner2, result2) = start(Playlist.LikedSongs)
         playing("c")
         assertEquals(0, spotify.calls.count { it == "playlistPage" }, "calls: ${spotify.calls}")
+        assertTrue(host.missing.all().isEmpty(), "songs clean-up took out aren't missing")
         runner2.send(Command.SkipNow); playing("d"); cleanUpDone()
         assertEquals(listOf(song("d") to 0), savedPlaces("src"))
         stop(runner2, result2)

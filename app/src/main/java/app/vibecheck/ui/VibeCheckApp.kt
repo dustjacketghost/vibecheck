@@ -197,6 +197,7 @@ fun VibeCheckApp(vm: MainViewModel) {
             }
         }
     }
+    if (ready && vm.missing.open) MissingSheet(vm, listening = session.running, onDismiss = { vm.missing.open = false })
     if (showHistory) HistorySheet(vm, session, onOpenSong = ::showSong, onDismiss = { showHistory = false })
 }
 
@@ -344,7 +345,10 @@ private fun HomeScreen(
         }
     }
     // Look for an update each time the app is opened or brought back to the front.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.updates.checkForUpdate() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.updates.checkForUpdate()
+        vm.missing.check()
+    }
 
     val listening = session.running
     // How many songs the playlist holds and how many of them Listen will leave out. Counted again
@@ -378,6 +382,7 @@ private fun HomeScreen(
                 IconButton(onClick = { onOpenPage(Page.HISTORY) }) { Icon(Lucide.History, contentDescription = "History") }
             }
             vm.updates.update?.let { info -> UpdateBar(info, vm, listening) }
+            if (vm.missing.songs.isNotEmpty()) MissingCard(vm.missing.songs) { vm.missing.open = true }
         }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),

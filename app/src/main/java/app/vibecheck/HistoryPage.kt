@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.HistoryStats
-import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SongHistory
 import app.vibecheck.data.inWords
@@ -46,7 +45,6 @@ class HistoryPage internal constructor(
     private val scope: CoroutineScope,
     private val prefs: Prefs,
     private val client: SpotifyClient,
-    private val playlistCache: PlaylistCache,
     private val playlistLoader: PlaylistLoader,
     private val playlists: () -> List<Playlist>,
     private val keepers: () -> Playlist?,
@@ -226,8 +224,7 @@ class HistoryPage internal constructor(
                     if (item.position == null || e.status != 400) throw e
                     client.addToPlaylist(item.sourceId, item.trackUri)
                 }
-                // The saved copy of that playlist doesn't have this song, so load it fresh next time.
-                playlistCache.delete(item.sourceId)
+                // The saved copy of that playlist doesn't have this song. The next load finds that out.
             }
             withContext(Dispatchers.IO) { SongHistory.markRestored(item.time) }
             DebugLog.i("Put a song back from History")
@@ -371,7 +368,6 @@ class HistoryPage internal constructor(
             client.removeFromLibrary(trackUri)
         } else {
             client.removeFromPlaylist(playlistId, trackUri)
-            playlistCache.delete(playlistId)
         }
     }
 
