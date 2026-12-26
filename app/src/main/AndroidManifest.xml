@@ -101,7 +101,7 @@
             </intent-filter>
         </service>
 
-        <!-- Checks the watched playlists for missing songs a few times a day. Only Android can start it. -->
+        <!-- Checks the watched playlists for missing songs, and for new music, a few times a day. Only Android can start it. -->
         <service
             android:name=".background.BackgroundChecks"
             android:exported="false"

@@ -15,6 +15,12 @@ import java.security.SecureRandom
 object SpotifyAuth {
     const val REDIRECT_URI = "vibecheck://callback"
 
+    /**
+     * The permissions to see which artists you follow, for New music, and to follow artists for you.
+     * Connections made before these were added don't have them.
+     */
+    val FOLLOWED_ARTISTS = listOf("user-follow-read", "user-follow-modify")
+
     private val SCOPES = listOf(
         "playlist-read-private",
         "playlist-read-collaborative",
@@ -24,7 +30,7 @@ object SpotifyAuth {
         "user-library-modify",
         "user-read-playback-state",
         "user-modify-playback-state",
-    ).joinToString(" ")
+    ).plus(FOLLOWED_ARTISTS).joinToString(" ")
 
     /** Opens Spotify's login page in a browser tab. */
     fun startLogin(context: Context) {

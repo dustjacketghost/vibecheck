@@ -278,6 +278,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Keeps the song at [position] in [places] instead of the usual place, and moves on to the next one. */
     fun keepIn(position: Int, places: List<Playlist>) {
         Session.send(Command.KeepIn(position, places))
+        rememberPlaces(places)
+    }
+
+    /** Puts [places] at the top of the list the next time. */
+    fun rememberPlaces(places: List<Playlist>) {
         val now = System.currentTimeMillis()
         val picked = places.map { it.id to now }
         keptInLately = (picked + keptInLately.filter { (id, _) -> places.none { it.id == id } }).take(KEPT_IN_LATELY)
@@ -342,6 +347,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loggedIn = true
                 loadPlaylists()
                 BackgroundChecks.schedule(getApplication<Application>())
+                // Connecting again is also how New music gets its permission.
+                newMusic.open(getApplication<Application>())
             } else {
                 message = error
             }
@@ -349,6 +356,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- The other pages ----------
+
+    /** New music: what the artists you follow released lately. */
+    val newMusic = NewMusicPage(viewModelScope, prefs, client, playlistLoader, heardSongs) { keepers }
 
     /** History: the list, its limits, and putting songs back. */
     val historyPage = HistoryPage(viewModelScope, prefs, client, playlistLoader, { playlists }, { keepers }, { message = it })
@@ -394,6 +404,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         historyPage.settingsRestored()
         missing.settingsRestored()
         stats.settingsRestored()
+        newMusic.settingsRestored()
         VibeCheckWidget.refreshIdle(getApplication<Application>())
         CarService.refresh()
     }
@@ -405,6 +416,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.clearTokens()
         playlistCache.clearAll()
         historyPage.deleteAll()
+        newMusic.forget(getApplication<Application>())
         heardCount = 0
         viewModelScope.launch { heardSongs.clearAll() }
         missing.forget()

@@ -48,6 +48,8 @@ object Lucide {
     val Menu: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_menu)
     /** The menu's Home row. */
     val Home: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_home)
+    /** Home: open New music. */
+    val NewMusic: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_new_music)
     /** Home: open Stats. */
     val Stats: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_stats)
     /** Stats: choose which stats show. */
