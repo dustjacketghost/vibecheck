@@ -13,8 +13,8 @@ import java.io.File
  * Keeps each playlist's songs on the phone, so a long playlist doesn't have to be loaded
  * from Spotify every time. Each saved copy carries the playlist's snapshot id, Spotify's
  * version tag that changes whenever the playlist does. A copy is only used while that
- * tag still matches. When a playlist has only grown, just the new songs at the end are
- * loaded and added to the copy (see PlaylistLoader).
+ * tag still matches. When songs were only taken out or added at the end, just what changed is
+ * loaded and the copy brought up to date (see PlaylistChanges).
  *
  * A long playlist's copy is a few megabytes, so it isn't written again each time clean-up takes
  * a song out. Those removals go in a small file beside it ([saveRemovals]), and the two are

@@ -12,7 +12,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Gets a playlist's songs: the copy saved on the phone if the playlist hasn't changed since, just
- * the new songs if it has only grown, and otherwise everything from Spotify, saved for next time.
+ * what changed if songs were only taken out or added at the end ([PlaylistChanges]), and otherwise
+ * everything from Spotify, saved for next time.
  */
 internal class PlaylistLoader(private val client: Spotify, private val cache: PlaylistCache) {
 
@@ -28,7 +29,8 @@ internal class PlaylistLoader(private val client: Spotify, private val cache: Pl
         say("Checking ${playlist.name}…")
         val version = quietly { client.playlistVersion(playlist.id) }
         val snapshot = version?.snapshot
-        val saved = if (reload) null else cache.load(playlist.id)
+        val before = cache.load(playlist.id)
+        val saved = if (reload) null else before
 
         if (saved != null && snapshot != null && saved.snapshot == snapshot) {
             val total = savedTotal(saved)
@@ -42,11 +44,16 @@ internal class PlaylistLoader(private val client: Spotify, private val cache: Pl
             DebugLog.i("The playlist holds $totalNow items but the saved copy has $total; checking what changed")
         }
 
-        val topped = if (saved != null && snapshot != null) quietly { topUp(playlist, saved, say) } else null
-        if (topped != null && snapshot != null) {
-            val (entries, total) = topped
-            cache.save(playlist.id, snapshot, total, entries)
-            return Loaded(entries, snapshot, total)
+        if (saved != null && snapshot != null) {
+            say("Checking what changed…")
+            val oldTotal = savedTotal(saved)
+            val current = quietly { PlaylistChanges(client, playlist, saved, oldTotal).find(say) }
+            if (current != null) {
+                DebugLog.i("The playlist went from $oldTotal to ${current.total} items; loaded only what changed")
+                noteMissing(playlist, saved, current.entries, current.total)
+                cache.save(playlist.id, snapshot, current.total, current.entries)
+                return Loaded(current.entries, snapshot, current.total)
+            }
         }
 
         DebugLog.i(
@@ -61,6 +68,7 @@ internal class PlaylistLoader(private val client: Spotify, private val cache: Pl
         val (entries, total) = client.playlistEntries(playlist.id) { done, of ->
             if (of > 0) say("Loading songs… $done of $of")
         }
+        noteMissing(playlist, before, entries, total)
         when {
             // Without a version tag these can't be checked next time, so they aren't saved. An older
             // copy stays, because it may well still be right, unless a fresh load was asked for.
@@ -76,42 +84,33 @@ internal class PlaylistLoader(private val client: Spotify, private val cache: Pl
         if (saved.total >= 0) saved.total else (saved.entries.maxOfOrNull { it.position } ?: -1) + 1
 
     /**
-     * When a playlist changed only by songs being added at the end, loads just those and adds
-     * them to [saved]. Returns null, so everything gets loaded, if anything else might have
-     * changed. To check, it compares the first, a middle, and the last saved page with Spotify:
-     * if a song was removed or moved before the end, the songs after it sit in other places.
+     * Notes in the debug log which saved songs aren't in the playlist any more, by name. The saved
+     * copy is about to be replaced, and Spotify can't say what used to be there.
      */
-    private suspend fun topUp(
-        playlist: Playlist,
-        saved: PlaylistCache.Saved,
-        say: (String) -> Unit,
-    ): Pair<List<PlaylistEntry>, Int>? {
-        val oldTotal = savedTotal(saved)
-        if (oldTotal < 300 || saved.entries.isEmpty()) return null
-        say("Checking for new songs…")
-        val savedUris = withContext(Dispatchers.Default) { saved.entries.associate { it.position to it.track.uri } }
-        val lastOffset = ((oldTotal - 1) / 100) * 100
-        var newTotal = 0
-        for (offset in listOf(0, (oldTotal / 200) * 100, lastOffset).distinct()) {
-            val page = client.playlistPage(playlist.id, offset)
-            if (offset == lastOffset) newTotal = page.total
-            val end = minOf(offset + page.itemCount, oldTotal)
-            val expected = savedUris.filterKeys { it in offset until end }
-            val actual = page.entries.filter { it.position < end }.associate { it.position to it.track.uri }
-            if (page.itemCount < minOf(100, oldTotal - offset) || expected != actual) {
-                DebugLog.i("Songs were removed or moved in the playlist, not just added at the end")
-                return null
-            }
+    private suspend fun noteMissing(playlist: Playlist, before: PlaylistCache.Saved?, now: List<PlaylistEntry>, total: Int) {
+        if (before == null) return
+        withContext(Dispatchers.Default) { missingNote(playlist.name, before.entries, savedTotal(before), now, total) }
+            ?.let { DebugLog.i(it) }
+    }
+
+    companion object {
+        /** The debug log is kept small, so a playlist that was emptied mustn't fill it. */
+        private const val MOST_NAMED = 50
+
+        /** The line for the debug log that names the songs in [saved] that aren't in [now]. Null if none are missing. */
+        fun missingNote(name: String, saved: List<PlaylistEntry>, savedTotal: Int, now: List<PlaylistEntry>, total: Int): String? {
+            val uris = now.mapTo(HashSet()) { it.track.uri }
+            val missing = saved.filter { it.track.uri !in uris }.distinctBy { it.track.uri }
+            if (missing.isEmpty()) return null
+            // Songs Spotify stops offering stay in the playlist but can't be played.
+            val unplayable = total - now.size > savedTotal - saved.size
+            return (if (missing.size == 1) "1 saved song is" else "${missing.size} saved songs are") + " no longer in $name" +
+                (if (unplayable) ", or Spotify can't play them any more" else "") + ": " +
+                missing.take(MOST_NAMED).joinToString("; ") {
+                    "${it.track.name} by ${it.track.artists} (was number ${it.position + 1}, ${it.track.id})"
+                } +
+                (if (missing.size > MOST_NAMED) "; and ${missing.size - MOST_NAMED} more" else "")
         }
-        if (newTotal < oldTotal) return null
-        val added = newTotal - oldTotal
-        DebugLog.i("The playlist grew from $oldTotal to $newTotal items; loading only the new ones")
-        if (added == 0) return saved.entries to oldTotal
-        say("Adding $added new songs…")
-        val (fresh, total) = client.playlistEntries(playlist.id, from = oldTotal) { done, of ->
-            if (of > 0) say("Adding new songs… $done of $of")
-        }
-        return (saved.entries + fresh) to total
     }
 }
 

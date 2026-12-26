@@ -92,6 +92,12 @@ class PretendSpotify : Spotify {
     /** Someone changes the playlist in the Spotify app, without its version tag moving on. */
     fun changeBehindTheScenes(id: String, change: (MutableList<String>) -> Unit) = change(playlists.getValue(id))
 
+    /** Someone changes the playlist in the Spotify app, and its version tag moves on. */
+    fun changeInSpotify(id: String, change: (MutableList<String>) -> Unit) {
+        change(playlists.getValue(id))
+        changed(id)
+    }
+
     override suspend fun playlistPage(playlistId: String, offset: Int, limit: Int): PlaylistPage {
         called("playlistPage")
         val all = playlists.getValue(playlistId)

@@ -94,7 +94,7 @@ Use the same password for both. Keep `vibecheck.jks` and its password somewhere 
 - VibeCheck controls the Spotify app on your phone through the Spotify Web API. It starts the playlist, jumps into each song if you chose that, and skips when time runs out.
 - It checks what's playing every ten seconds or so, not every second, to stay well within Spotify's request limits. A song you keep gets one more check just after it should end, so the next song shows up right away. It checks once more right before skipping, so it never skips a song you've already moved past. For the first few seconds after a skip it checks twice a second, so the countdown starts as soon as the new song does.
 - With clean-up on, playlist changes happen in the background, one at a time, while the next song starts.
-- Your list of playlists and each playlist's songs are saved on the phone, so Listen starts without loading them from Spotify again. The list of playlists refreshes in the background once a day and when you open Settings or the list on Home, and **Reload playlists** in Settings gets it right away.
+- Your list of playlists and each playlist's songs are saved on the phone, so Listen starts without loading them from Spotify again. When songs were taken out of a playlist or added at its end, only what changed is loaded, and the debug log names the songs that are gone. The list of playlists refreshes in the background once a day and when you open Settings or the list on Home, and **Reload playlists** in Settings gets it right away.
 - A foreground service and a partial wake lock keep the timer running while the screen is off. Both are released when the session ends.
 - Genres in Stats come from [MusicBrainz](https://musicbrainz.org), a free music database, because Spotify no longer shares them. VibeCheck sends it only the Spotify links of the artists you've heard, one request a second, and saves the answers on your phone.
 - Voice commands use [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), a free speech engine packed into the app, with its small English model (both Apache 2.0). What you say isn't sent anywhere, and no sound is saved. The engine only runs after someone says something short, to save battery. The debug log notes the commands, and any word or two that sounded a bit like one. It also notes the battery level when a session starts and ends.
@@ -121,6 +121,7 @@ app/src/main/java/app/vibecheck/
 ├── session/SkipRunner.kt      The listen → decide → skip loop
 ├── session/PlaylistTidier.kt  Clean-up: moving and removing songs, and Undo
 ├── session/PlaylistLoader.kt  Loading a playlist's songs, from the phone where possible
+├── session/PlaylistChanges.kt Finding what changed in a playlist without loading all of it
 ├── session/SessionHost.kt     What a session needs from the phone (tests swap in a pretend one)
 ├── session/SessionService.kt  Background service and notification buttons
 ├── session/ListenPlan.kt      What Listen starts, or why it can't yet
