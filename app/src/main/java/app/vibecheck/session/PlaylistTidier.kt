@@ -136,7 +136,6 @@ internal class PlaylistTidier(
         try {
             val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return stillToKeep(d) else null
             if (d.undone) return
-            if (songs != null && note != null) host.heard.add(NEW_MUSIC_KEPT, uri)
             if (cleansUp) {
                 removeFromPlaylist(d)
                 // Another copy of the song may still be in the playlist. That one stays left out.
@@ -364,7 +363,6 @@ internal class PlaylistTidier(
         val uri = d.entry.track.uri
         // Taken back, so the song counts as not heard yet, whatever Spotify says below.
         host.heard.remove(playlist.id, uri)
-        if (songs != null) host.heard.remove(NEW_MUSIC_KEPT, uri)
         try {
             // It may already be back in the playlist, through Put back in History.
             if (d.removedFromPlaylist && d.entry.position in removedPositions) {

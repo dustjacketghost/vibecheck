@@ -100,6 +100,26 @@ class NewMusicTest {
         assertEquals(listOf("d album,single"), sources.asked)
     }
 
+    @Test fun artistsNobodyKnowsAnythingAboutGoBeforeTheOthers() {
+        val artists = (1..3).map { FollowedArtist("known-$it", "", musicBrainzId = "mb-$it") } +
+            (1..3).map { FollowedArtist("new-$it", "") } + FollowedArtist("seen", "", checkedAt = 1)
+        val order = planChecks(NewMusicState(artists = artists), now = 100 * DAY).map { it.artist.id }
+        assertEquals(listOf("new-1", "new-2", "new-3", "seen", "known-1", "known-2", "known-3"), order)
+    }
+
+    @Test fun saysHowFarTheChecksHaveCome() {
+        val listed = (1..600).map { FollowedArtist("k$it", "", musicBrainzId = "mb$it") }
+        val others = (1..217).map { FollowedArtist("u$it", "", checkedAt = if (it <= 20) 1 else 0) }
+        assertNull(checkedSoFar(NewMusicState()))
+        assertEquals("Checked 20 of the 817 artists you follow so far, about 40 a day.", checkedSoFar(NewMusicState(artists = listed + others)))
+        val state = NewMusicState(artists = listed + others, listedAt = 1, leads = listOf(Lead("g/k1", "k1", "2026-12-20", true), Lead("g/k2", "k2", "2026-12-20", true)))
+        assertEquals(
+            "MusicBrainz's list of new releases covers 600 of the 817 artists you follow. 2 of them have something new that's still to be looked up. " +
+                "It doesn't have the other 217. Those are checked in Spotify one by one, about 40 a day: 20 of 217 so far.",
+            checkedSoFar(state),
+        )
+    }
+
     @Test fun worksWithoutMusicBrainz() = runTest {
         sources.followed = listOf("a")
         sources.musicBrainzWorks = false

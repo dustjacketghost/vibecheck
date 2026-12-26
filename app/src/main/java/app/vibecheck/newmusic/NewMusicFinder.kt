@@ -223,6 +223,8 @@ class NewMusicFinder(
         const val KEEP_DAYS = 30
         /** Spotify doesn't say how many it allows. Other people's apps were cut off after about 100 in a day. */
         const val QUESTIONS_A_DAY = 80
+        /** Most artists take two questions. */
+        const val ARTISTS_A_DAY = QUESTIONS_A_DAY / 2
         internal const val DAY_MS = 24 * 3_600_000L
         /** An artist isn't checked again within this time, however few there are. */
         internal const val CHECK_AGAIN_MS = 20 * 3_600_000L
@@ -240,8 +242,9 @@ internal class ArtistCheck(val artist: FollowedArtist, val leads: List<Lead>)
 
 /**
  * Who to check in Spotify, most promising first: artists with something new in MusicBrainz's list,
- * newest first. Then the rest, longest waiting first, two that MusicBrainz doesn't have for every
- * one that it does, so that both keep moving.
+ * newest first. Then the ones that MusicBrainz doesn't have and that were never checked, because
+ * nothing at all is known about those. Then the rest, longest waiting first, two that MusicBrainz
+ * doesn't have for every one that it does, so that both keep moving.
  */
 internal fun planChecks(state: NewMusicState, now: Long): List<ArtistCheck> {
     val byId = state.artists.associateBy { it.id }
@@ -253,7 +256,9 @@ internal fun planChecks(state: NewMusicState, now: Long): List<ArtistCheck> {
         .sortedBy { it.checkedAt }
         .partition { it.musicBrainzId != null }
     val rest = ArrayList<FollowedArtist>(known.size + unknown.size)
-    val a = ArrayDeque(unknown)
+    val (new, before) = unknown.partition { it.checkedAt == 0L }
+    rest += new
+    val a = ArrayDeque(before)
     val b = ArrayDeque(known)
     while (a.isNotEmpty() || b.isNotEmpty()) {
         repeat(2) { a.removeFirstOrNull()?.let(rest::add) }
