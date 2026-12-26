@@ -162,7 +162,7 @@ class SkipRunner(
                 return if (all.isEmpty() && playlist.trackCount > 0) {
                     "Spotify didn't send the songs in ${playlist.name}. It only shares the songs of playlists you own."
                 } else if (all.isNotEmpty()) {
-                    "You've already kept or skipped every song in ${playlist.name}. Tap Start over under Listen to hear them again."
+                    "You've already kept or skipped every song in ${playlist.name}. Hold Listen and tap Start over to hear them again."
                 } else {
                     "There are no playable songs in ${playlist.name} to go through."
                 }
