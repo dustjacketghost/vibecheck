@@ -5,6 +5,7 @@ import app.vibecheck.data.DebugLog
 import app.vibecheck.data.ListenBrainz
 import app.vibecheck.data.MusicBrainz
 import app.vibecheck.data.Prefs
+import app.vibecheck.spotify.Artist
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.SCOPE_REFUSED
 import app.vibecheck.spotify.SpotifyClient
@@ -43,6 +44,15 @@ object NewMusic {
     /** Why the last check stopped early, if it did. */
     val problem: StateFlow<String?> = wrong
 
+    /**
+     * Artists followed or unfollowed in VibeCheck since the check going on now began. The check works
+     * from an older list, so these are put on top of whatever it finds. By artist id.
+     */
+    private val changedMeanwhile = LinkedHashMap<String, Pair<Artist, Boolean>>()
+
+    private fun NewMusicState.withChanges() =
+        changedMeanwhile.values.fold(this) { state, (artist, follow) -> state.withFollow(artist, follow) }
+
     private suspend fun open(context: Context): NewMusicStore = store ?: run {
         val opened = NewMusicStore(File(context.applicationContext.filesDir, "new-music.json"))
         val saved = withContext(Dispatchers.IO) { opened.load() }
@@ -72,10 +82,12 @@ object NewMusic {
             if (!now && System.currentTimeMillis() - found.value.checkedAt < CHECK_EVERY_MS) return@launch
             doing.value = "Checking for new music…"
             wrong.value = null
+            changedMeanwhile.clear()
             try {
                 val finder = NewMusicFinder(RealSources(client), found.value) { state, save ->
-                    found.value = state
-                    if (save) withContext(Dispatchers.IO) { store.save(state) }
+                    val latest = state.withChanges()
+                    found.value = latest
+                    if (save) withContext(Dispatchers.IO) { store.save(latest) }
                 }
                 finder.run(refresh = now) { doing.value = it }
             } catch (e: CancellationException) {
@@ -100,9 +112,23 @@ object NewMusic {
         withContext(Dispatchers.Main.immediate) { check(context) }?.join()
     }
 
+    /** Call after following [artist] in Spotify, or unfollowing them, so the list here is right without loading it again. */
+    suspend fun noteFollow(context: Context, artist: Artist, follow: Boolean) {
+        withContext(Dispatchers.Main.immediate) {
+            val store = open(context)
+            // A check going on now saves this along with what it finds.
+            val saveHere = checking?.isActive != true
+            if (!saveHere) changedMeanwhile[artist.id] = artist to follow
+            val latest = found.value.withFollow(artist, follow)
+            found.value = latest
+            if (saveHere) withContext(Dispatchers.IO) { store.save(latest) }
+        }
+    }
+
     /** Forgets everything, for logging out. */
     fun clear(context: Context) {
         checking?.cancel()
+        changedMeanwhile.clear()
         found.value = NewMusicState()
         wrong.value = null
         scope.launch {

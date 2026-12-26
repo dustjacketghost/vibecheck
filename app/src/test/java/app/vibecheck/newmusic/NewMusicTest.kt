@@ -196,6 +196,20 @@ class NewMusicTest {
         assertNull(releaseDay("2026"))
     }
 
+    @Test fun followingFromTheAppUpdatesTheList() {
+        val before = NewMusicState(
+            artists = listOf(FollowedArtist("a", "Ann", checkedAt = 5), FollowedArtist("b", "Bo")),
+            leads = listOf(Lead("g/a", "a", "2026-12-20", true), Lead("g/b", "b", "2026-12-20", true)),
+            releases = listOf(release("ra", "2026-12-24", "a"), release("rb", "2026-12-23", "b")),
+        )
+        assertEquals(before, before.withFollow(Artist("a", "Ann"), follow = true))
+        assertEquals(listOf("a", "b", "c"), before.withFollow(Artist("c", "Cy"), follow = true).artists.map { it.id })
+        val after = before.withFollow(Artist("a", "Ann"), follow = false)
+        assertEquals(listOf("b"), after.artists.map { it.id })
+        assertEquals(listOf("b"), after.leads.map { it.artistId })
+        assertEquals(listOf("rb"), after.releases.map { it.id })
+    }
+
     @Test fun everythingIsSavedAndReadBack() {
         val file = File.createTempFile("new-music", ".json")
         try {

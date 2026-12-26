@@ -221,6 +221,7 @@ fun VibeCheckApp(vm: MainViewModel) {
         }
     }
     if (ready && vm.missing.open) MissingSheet(vm, listening = session.running, onDismiss = { vm.missing.open = false })
+    if (ready) AskToFollow(vm)
     if (showHistory) HistorySheet(vm, session, onOpenSong = ::showSong, onDismiss = { showHistory = false })
 }
 

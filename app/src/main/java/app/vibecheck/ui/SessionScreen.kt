@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,6 +111,8 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
     var showRecent by remember { mutableStateOf(false) }
     /** The position of the song whose list of playlists is open, after holding Keep. */
     var keepingIn by remember { mutableStateOf<Int?>(null) }
+    /** The position of the song whose artists are listed, after tapping Follow on a song with several. */
+    var followingAt by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { if (vm.playlists.isEmpty()) vm.loadPlaylists() }
     val track = ui.track
     val colors = MaterialTheme.colorScheme
@@ -159,6 +162,13 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 Session.send(Command.SkipNow)
             },
             onFarEnough = { vm.vibrate(Haptic.SWIPE_FAR_ENOUGH) },
+            follow = { song, inFront ->
+                val position = ui.position
+                FollowOnCard(vm, song, enabled = inFront && !ui.starting) {
+                    // Looking up the artists can take a moment, and another song may have come up by then.
+                    if (Session.ui.value.position == position) followingAt = position
+                }
+            },
             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
         )
 
@@ -299,6 +309,11 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
         )
     }
 
+    // Like the list behind Keep, it closes when another song comes up.
+    val songFollowing = track?.takeIf { followingAt == ui.position && !ui.starting }
+    LaunchedEffect(songFollowing == null) { if (songFollowing == null) followingAt = null }
+    if (songFollowing != null) FollowSheet(vm, songFollowing, onDismiss = { followingAt = null })
+
     if (showQuickSettings) {
         ModalBottomSheet(onDismissRequest = { showQuickSettings = false }) {
             Column(
@@ -398,6 +413,8 @@ private fun SwipeCard(
     onKeep: () -> Unit,
     onSkip: () -> Unit,
     onFarEnough: () -> Unit,
+    /** The Follow button for a song. It only does something on the card in front. */
+    follow: @Composable (song: Track, inFront: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = ui.track
@@ -446,7 +463,7 @@ private fun SwipeCard(
                 .border(1.dp, colors.surfaceVariant, Card)
                 .clearAndSetSemantics { }
         ) {
-            ui.nextTrack?.let { SongFace(it, it.name, it.artists) }
+            ui.nextTrack?.let { SongFace(it, it.name, it.artists, follow = { follow(it, false) }) }
         }
 
         Box(
@@ -504,7 +521,12 @@ private fun SwipeCard(
                     }
                 }
         ) {
-            SongFace(track, track?.name ?: "Getting ready…", track?.artists ?: ui.status) {
+            SongFace(
+                track,
+                track?.name ?: "Getting ready…",
+                track?.artists ?: ui.status,
+                follow = { if (track != null) follow(track, true) },
+            ) {
                 val keepAlpha = if (ui.kept) 1f else (offset.value / threshold).coerceIn(0f, 1f)
                 val skipAlpha = (-offset.value / threshold).coerceIn(0f, 1f)
                 KeepStamp(ui.kept, keepAlpha)
@@ -526,7 +548,7 @@ private fun SwipeCard(
                     .clearAndSetSemantics { }
             ) {
                 val gone = leaving.ui.track
-                SongFace(gone, gone?.name.orEmpty(), gone?.artists.orEmpty()) {
+                SongFace(gone, gone?.name.orEmpty(), gone?.artists.orEmpty(), follow = { if (gone != null) follow(gone, false) }) {
                     if (leaving.toRight) KeepStamp(kept = true, alpha = 1f) else SkipStamp(1f)
                 }
                 RingTimer(leaving.ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
@@ -535,9 +557,15 @@ private fun SwipeCard(
     }
 }
 
-/** What's on a song card: the cover with [onCover] over it, then the song's name and artists. */
+/** What's on a song card: the cover with [onCover] over it, then the song's name, artists and [follow] button. */
 @Composable
-private fun SongFace(track: Track?, title: String, subtitle: String, onCover: @Composable BoxScope.() -> Unit = {}) {
+private fun SongFace(
+    track: Track?,
+    title: String,
+    subtitle: String,
+    follow: @Composable () -> Unit,
+    onCover: @Composable BoxScope.() -> Unit = {},
+) {
     val context = LocalContext.current
     Column(Modifier.padding(14.dp)) {
         Box(
@@ -563,13 +591,21 @@ private fun SongFace(track: Track?, title: String, subtitle: String, onCover: @C
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
         )
-        ArtistLine(
-            subtitle,
-            explicit = track?.explicit == true,
-            style = MaterialTheme.typography.bodyLarge,
-            badgeSize = 17.dp,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        Row(
+            Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ArtistLine(
+                subtitle,
+                explicit = track?.explicit == true,
+                style = MaterialTheme.typography.bodyLarge,
+                badgeSize = 17.dp,
+                modifier = Modifier.weight(1f),
+            )
+            // The button reaches past this line at the top and bottom, so the card doesn't get taller.
+            Box(Modifier.height(24.dp).wrapContentHeight(unbounded = true)) { follow() }
+        }
     }
 }
 

@@ -57,6 +57,16 @@ data class PlaylistEntry(
 
 data class Artist(val id: String, val name: String)
 
+/**
+ * Puts a song's artist names, which come as one line, together with their ids. Null if it isn't
+ * clear which id is whose: the ids aren't known, or one of several names has a comma in it.
+ */
+fun pairArtists(names: String, ids: List<String>): List<Artist>? {
+    if (ids.size == 1) return listOf(Artist(ids[0], names))
+    val each = names.split(", ")
+    return if (ids.isNotEmpty() && each.size == ids.size) ids.zip(each, ::Artist) else null
+}
+
 /** An album, EP or single by an artist, without its songs. [date] is a day, or only a month or year for old music. */
 data class ReleaseInfo(val id: String, val date: String)
 

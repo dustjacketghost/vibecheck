@@ -947,8 +947,13 @@ class SkipRunner(
         choosingSince = 0L
         nudgeDue = false
         // Songs saved before version 0.2.13 don't say whether they're explicit, but what Spotify
-        // sends about the song playing now does.
-        val track = queue[newIndex].track.let { it.copy(explicit = it.explicit ?: state.track?.explicit) }
+        // sends about the song playing now does. Older ones don't have the artists' ids either.
+        val track = queue[newIndex].track.let {
+            it.copy(
+                explicit = it.explicit ?: state.track?.explicit,
+                artistIds = it.artistIds.ifEmpty { state.track?.artistIds.orEmpty() },
+            )
+        }
         show(newIndex, starting = false, track = track)
         status("")
 
