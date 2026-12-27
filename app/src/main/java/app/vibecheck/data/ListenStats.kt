@@ -30,7 +30,7 @@ enum class Outcome {
     SKIPPED,
     /** Skipped, from History before stats were collected, so it's not known how. */
     SKIPPED_EARLIER,
-    /** No keep or skip: the session stopped, or Undo played an earlier song again. */
+    /** No keep or skip: the song played to its end, the session stopped, or Undo played an earlier song again. */
     NONE,
 }
 

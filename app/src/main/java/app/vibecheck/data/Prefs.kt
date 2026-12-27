@@ -59,6 +59,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LISTEN, 20)
         set(value) = sp.edit { putInt(KEY_LISTEN, value) }
 
+    /** Hands-on mode: songs play until they're kept or skipped, without a countdown. */
+    var handsOn: Boolean
+        get() = sp.getBoolean("hands_on", false)
+        set(value) = sp.edit { putBoolean("hands_on", value) }
+
     /** An Accent name: the app's color choice. */
     var accent: String?
         get() = sp.getString("accent", null)
@@ -350,7 +355,7 @@ class Prefs(context: Context) {
             KEY_SORT, "accent", "keep_screen_on", "haptic_strength", "history_view", "stats_tab", "stats_period",
             "default_playlist", "default_playlist_name", "keepers_id", "kept_in_lately",
         )
-        val BACKED_UP_SWITCHES = listOf("show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, "genres_from_musicbrainz")
+        val BACKED_UP_SWITCHES = listOf("hands_on", "show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, "genres_from_musicbrainz")
         val BACKED_UP_LISTS = listOf("hidden_stats", "watched_playlists")
     }
 }

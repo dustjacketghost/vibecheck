@@ -54,7 +54,7 @@ class VibeCheckWidget : AppWidgetProvider() {
             val track = ui.track
             val fullKey = listOf(
                 ui.running, track?.id, track != null && art != null, ui.kept, ui.paused,
-                ui.status, ui.playlist?.name, ui.secondsLeft == null, ui.listenSeconds, ui.undoLabel,
+                ui.status, ui.playlist?.name, ui.secondsLeft == null, ui.listenSeconds, ui.songSeconds == null, ui.songLength, ui.undoLabel,
                 track?.explicit,
             )
             val views = RemoteViews(context.packageName, R.layout.widget)
@@ -118,15 +118,16 @@ class VibeCheckWidget : AppWidgetProvider() {
             views.setInt(id, "setImageAlpha", if (enabled) 255 else 90)
         }
 
-        /** The countdown bar, the only part that changes every second. */
+        /** The countdown bar, or how far in the song is in hands-on mode. It's the only part that changes every second. */
         private fun setProgress(views: RemoteViews, ui: SessionUi) {
             val secondsLeft = ui.secondsLeft
-            if (!ui.running || ui.track == null || secondsLeft == null) {
+            val songSeconds = ui.songSeconds
+            if (!ui.running || ui.track == null || (secondsLeft == null && songSeconds == null)) {
                 views.setViewVisibility(R.id.widget_progress, View.INVISIBLE)
                 return
             }
-            val total = ui.listenSeconds.coerceAtLeast(1)
-            val elapsed = (total - secondsLeft).coerceIn(0, total)
+            val total = (if (secondsLeft != null) ui.listenSeconds else ui.songLength).coerceAtLeast(1)
+            val elapsed = (if (secondsLeft != null) total - secondsLeft else songSeconds ?: 0).coerceIn(0, total)
             views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
             views.setProgressBar(R.id.widget_progress, total, elapsed, false)
         }

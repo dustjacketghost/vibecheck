@@ -114,14 +114,18 @@ private fun SmallRing(ui: SessionUi) {
     val colors = MaterialTheme.colorScheme
     val brush = LocalAccent.current.gradient
     val left = ui.secondsLeft
+    // In hands-on mode the ring shows how much of the song is left instead.
+    val songLeft = ui.songSeconds?.let { (ui.songLength - it).coerceAtLeast(0) }
     val fraction = when {
         ui.kept -> 1f
+        songLeft != null -> songLeft.toFloat() / ui.songLength.coerceAtLeast(1)
         left != null -> (left.toFloat() / ui.listenSeconds.coerceAtLeast(1)).coerceAtMost(1f)
         else -> 0f
     }
     val progress by animateFloatAsState(fraction, label = "small ring")
     val spoken = when {
         ui.kept -> "Kept"
+        songLeft != null -> "${minutes(songLeft)} of the song left" + if (ui.paused) ", paused" else ""
         left != null -> "$left seconds left" + if (ui.paused) ", paused" else ""
         else -> "Waiting for the next song"
     }
@@ -140,6 +144,7 @@ private fun SmallRing(ui: SessionUi) {
             ui.kept -> Icon(Lucide.Kept, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(18.dp))
             // While paused, a pause mark takes the number's place.
             ui.paused -> Icon(Lucide.Pause, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            songLeft != null -> Text(minutes(songLeft), fontSize = 12.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold)
             else -> Text(left?.toString() ?: "…", fontSize = 16.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold)
         }
     }

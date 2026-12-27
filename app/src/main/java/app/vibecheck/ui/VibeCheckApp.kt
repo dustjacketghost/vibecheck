@@ -553,32 +553,41 @@ internal fun ListenSettings(vm: MainViewModel) {
     }
 }
 
-/** How long each song plays, where it starts, what the + buttons add, and when the screen stays on. */
+/** Hands-on mode, how long each song plays, where it starts, what the + buttons add, and when the screen stays on. */
 @Composable
 internal fun ListenControls(vm: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Listen for ${vm.listenSeconds} seconds, then skip", style = MaterialTheme.typography.titleMedium)
-        Slider(
-            value = vm.listenSeconds.toFloat(),
-            onValueChange = { vm.updateListenSeconds((it / 5f).roundToInt() * 5) },
-            valueRange = 5f..60f,
-            steps = 10,
+        SwitchRow(
+            "Hands-on mode",
+            "Songs play until you keep or skip them. One that plays to the end stays in the playlist.",
+            vm.handsOn,
+            vm::updateHandsOn,
         )
-        Text("The short add-time button adds", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(5, 10, 15, 20, 25).forEach { seconds ->
-                ChoiceChip(selected = vm.extraSeconds == seconds, label = "${seconds}s", onClick = { vm.updateExtraSeconds(seconds) })
+        // Without a countdown there's nothing to set for it.
+        if (!vm.handsOn) {
+            Text("Listen for ${vm.listenSeconds} seconds, then skip", style = MaterialTheme.typography.titleMedium)
+            Slider(
+                value = vm.listenSeconds.toFloat(),
+                onValueChange = { vm.updateListenSeconds((it / 5f).roundToInt() * 5) },
+                valueRange = 5f..60f,
+                steps = 10,
+            )
+            Text("The short add-time button adds", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5, 10, 15, 20, 25).forEach { seconds ->
+                    ChoiceChip(selected = vm.extraSeconds == seconds, label = "${seconds}s", onClick = { vm.updateExtraSeconds(seconds) })
+                }
             }
-        }
-        Text("The long add-time button adds", style = MaterialTheme.typography.titleMedium)
-        // Six chips can be wider than a small phone, so this row scrolls sideways if it has to.
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(0, 30, 40, 45, 50, 60).forEach { seconds ->
-                ChoiceChip(
-                    selected = vm.longExtraSeconds == seconds,
-                    label = if (seconds == 0) "Off" else "${seconds}s",
-                    onClick = { vm.updateLongExtraSeconds(seconds) },
-                )
+            Text("The long add-time button adds", style = MaterialTheme.typography.titleMedium)
+            // Six chips can be wider than a small phone, so this row scrolls sideways if it has to.
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 30, 40, 45, 50, 60).forEach { seconds ->
+                    ChoiceChip(
+                        selected = vm.longExtraSeconds == seconds,
+                        label = if (seconds == 0) "Off" else "${seconds}s",
+                        onClick = { vm.updateLongExtraSeconds(seconds) },
+                    )
+                }
             }
         }
         Text("Start each song at", style = MaterialTheme.typography.titleMedium)

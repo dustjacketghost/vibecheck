@@ -78,7 +78,14 @@ data class SessionUi(
     val starting: Boolean = false,
     /** True if the song before [track] was kept, so its card leaves to the right. */
     val lastWasKept: Boolean = false,
+    /** True if the song before [track] ended without being kept or skipped, so its card leaves without a stamp. */
+    val lastUndecided: Boolean = false,
     val secondsLeft: Int? = null,
+    /** True in hands-on mode: no countdown, so [secondsLeft] stays null and [songSeconds] says how far in the song is. */
+    val handsOn: Boolean = false,
+    /** How far into the song Spotify is, and the song's length, both in seconds. Only in hands-on mode. */
+    val songSeconds: Int? = null,
+    val songLength: Int = 0,
     val paused: Boolean = false,
     val kept: Boolean = false,
     /** 1-based place of the current song in VibeCheck's list, and the list's length. */
@@ -122,10 +129,10 @@ sealed interface Command {
     /** True for commands about the song playing now. */
     val needsSong: Boolean
         get() = when (this) {
-            Keep, is KeepIn, SkipNow, TogglePause, is AddTime -> true
+            Keep, is KeepIn, SkipNow, TogglePause, is AddTime, is JumpTo -> true
             is Choosing -> on
             WaitForVoice -> true
-            Undo, is UndoOne, Stop, is ChangeListen, is ChangeStart, is PutBack, is HistoryKept -> false
+            Undo, is UndoOne, Stop, is ChangeListen, is ChangeStart, is HandsOn, is PutBack, is HistoryKept -> false
         }
 
     data object Keep : Command
@@ -153,6 +160,10 @@ sealed interface Command {
     data class ChangeListen(val seconds: Int) : Command
     /** New start point, as a percent of each song. Jumps the song playing now there, too. */
     data class ChangeStart(val percent: Int) : Command
+    /** Hands-on mode on or off: with it, songs play until they're kept or skipped. */
+    data class HandsOn(val on: Boolean) : Command
+    /** Goes to [seconds] into the song at [position] (see [SessionUi.position]), if that's still the one playing. */
+    data class JumpTo(val position: Int, val seconds: Int) : Command
     /** More time for the song playing now, in seconds. */
     data class AddTime(val seconds: Int) : Command
     /**

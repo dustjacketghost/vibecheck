@@ -213,6 +213,11 @@ class PretendSpotify : Spotify {
     fun songEnds() {
         if (at + 1 < playing.size) { at++; progressMs = 0 } else isPlaying = false
     }
+
+    /** The last song handed over ends, and Spotify goes back to the first one and stops there. */
+    fun batchEndsAtFirstSong() {
+        at = 0; progressMs = 0; isPlaying = false
+    }
 }
 
 /** History kept in memory. */

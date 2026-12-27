@@ -135,7 +135,11 @@ private fun VibrationControls(vm: MainViewModel) {
     val on = vm.hapticStrength != HapticStrength.OFF
     SwitchRow(
         "Nudge before a skip",
-        if (on) "Two buzzes when 5 seconds are left, even with the screen off." else "Turn vibration on to use this.",
+        when {
+            !on -> "Turn vibration on to use this."
+            vm.handsOn -> "Two buzzes when 5 seconds are left. Not in hands-on mode, which has no countdown."
+            else -> "Two buzzes when 5 seconds are left, even with the screen off."
+        },
         vm.nudgeBeforeSkip && on,
         vm::updateNudgeBeforeSkip,
         enabled = on,

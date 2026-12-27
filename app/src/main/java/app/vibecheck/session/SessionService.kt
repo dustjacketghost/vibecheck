@@ -75,7 +75,7 @@ class SessionService : Service() {
                 .map {
                     listOf(
                         it.running, it.track?.id, it.secondsLeft, it.kept, it.paused, it.status,
-                        it.listenSeconds, it.undoLabel, it.playlist?.name,
+                        it.listenSeconds, it.undoLabel, it.playlist?.name, it.handsOn, it.songSeconds, it.songLength,
                     )
                 }
                 .distinctUntilChanged()
@@ -120,7 +120,7 @@ class SessionService : Service() {
         mediaCard.session.isActive = true
         val prefs = Prefs(this)
         Session.update {
-            SessionUi(running = true, playlist = playlist, listenSeconds = prefs.listenSeconds, status = "Connecting to Spotify…")
+            SessionUi(running = true, playlist = playlist, listenSeconds = prefs.listenSeconds, handsOn = prefs.handsOn, status = "Connecting to Spotify…")
         }
         goForeground()
         acquireWakeLock()
@@ -130,6 +130,7 @@ class SessionService : Service() {
             config = config,
             listenMs = prefs.listenSeconds * 1000L,
             startPercent = prefs.startPercent,
+            handsOn = prefs.handsOn,
         )
         Session.runner = runner
         batteryLog = BatteryLog(this)
