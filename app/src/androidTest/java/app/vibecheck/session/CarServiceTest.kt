@@ -4,16 +4,20 @@ import android.content.ComponentName
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.vibecheck.spotify.Track
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,7 +48,15 @@ class CarServiceTest {
         assertTrue("VibeCheck turned the car away", connected.get(20, TimeUnit.SECONDS))
     }
 
-    @After fun disconnect() = instrumentation.runOnMainSync { browser.disconnect() }
+    @After fun disconnect() = instrumentation.runOnMainSync {
+        CarService.inCar = false
+        Session.update { SessionUi() }
+        MediaCard.get(context).run {
+            send = Session::send
+            ended(problem = null)
+        }
+        browser.disconnect()
+    }
 
     private fun children(id: String): List<MediaBrowserCompat.MediaItem> {
         val loaded = CompletableFuture<List<MediaBrowserCompat.MediaItem>>()
@@ -84,5 +96,50 @@ class CarServiceTest {
             controller.transportControls.playFromMediaId(MediaCard.LISTEN, null)
         }
         assertEquals(ListenProblem.NOT_CONNECTED.carMessage, explained.get(20, TimeUnit.SECONDS).errorMessage)
+    }
+
+    private val song = SessionUi(
+        running = true,
+        track = Track("a", "spotify:track:a", "Song", "Artist", 200_000),
+        secondsLeft = 12,
+        undoLabel = "Undo skip: Another song",
+    )
+
+    /** Shows [song] on the card, and waits until a connected car would see it. Returns its buttons in order. */
+    private fun buttonsInOrder(inCar: Boolean): List<String> {
+        lateinit var controller: MediaControllerCompat
+        instrumentation.runOnMainSync {
+            CarService.inCar = inCar
+            Session.update { song }
+            MediaCard.get(context).update(song) {}
+            controller = MediaControllerCompat(context, browser.sessionToken)
+        }
+        val end = System.currentTimeMillis() + 5_000
+        while (controller.playbackState?.state != PlaybackStateCompat.STATE_PLAYING && System.currentTimeMillis() < end) Thread.sleep(50)
+        return controller.playbackState.customActions.map { it.name.toString() }
+    }
+
+    @Test fun addTimeSitsBetweenKeepAndSkipInTheCar() = assertEquals(
+        listOf("Keep", "Add 10 seconds", "Add 45 seconds", "Skip", "Undo skip: Another song", "Stop"),
+        buttonsInOrder(inCar = true),
+    )
+
+    @Test fun thePhonesCardKeepsItsOrder() =
+        assertEquals(listOf("Keep", "Skip", "Stop", "Undo skip: Another song"), buttonsInOrder(inCar = false))
+
+    @Test fun theCarsForwardAndBackButtonsSkipAndKeep() {
+        val sent = LinkedBlockingQueue<Command>()
+        buttonsInOrder(inCar = true)
+        instrumentation.runOnMainSync {
+            MediaCard.get(context).send = { sent.add(it) }
+            val controller = MediaControllerCompat(context, browser.sessionToken)
+            for (key in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+                controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+            }
+        }
+        assertEquals(Command.SkipNow, sent.poll(20, TimeUnit.SECONDS))
+        assertEquals(Command.Keep, sent.poll(20, TimeUnit.SECONDS))
+        assertNull("Letting go of a button counted as a press", sent.poll(500, TimeUnit.MILLISECONDS))
     }
 }

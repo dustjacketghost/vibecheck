@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -35,6 +37,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
+import app.vibecheck.session.CarButtons
 import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.SortOrder
 import app.vibecheck.spotify.Playlist
@@ -90,6 +94,7 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
             SettingsTab.LISTENING -> TabColumn {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsCard { ListenControls(vm) }
+                    SettingsCard { CarControls(vm) }
                     SettingsCard { VoiceControls(vm) }
                     SettingsCard { VibrationControls(vm) }
                 }
@@ -102,6 +107,35 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
                 }
             }
             SettingsTab.APP -> AppTab(vm, listening, onShowHistory)
+        }
+    }
+}
+
+/** What the car's own forward and back buttons do. */
+@Composable
+private fun CarControls(vm: MainViewModel) {
+    Text("Car's forward and back buttons", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Such as the ones on the steering wheel, while your phone is connected to Android Auto.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Column(Modifier.selectableGroup()) {
+        CarButtons.entries.forEach { choice ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .selectable(vm.carButtons == choice, role = Role.RadioButton) { vm.updateCarButtons(choice) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RadioButton(selected = vm.carButtons == choice, onClick = null)
+                Column {
+                    Text(choice.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(choice.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
