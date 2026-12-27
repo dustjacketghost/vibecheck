@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -43,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,15 +69,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -650,35 +654,67 @@ private fun SongBar(ui: SessionUi, modifier: Modifier = Modifier, onJump: (secon
     val length = (if (ui.songSeconds != null) ui.songLength else ((ui.track?.durationMs ?: 0L) / 1000).toInt()).coerceAtLeast(1)
     val at = (dragged ?: (ui.songSeconds ?: 0).toFloat()).coerceIn(0f, length.toFloat())
     val currentJump by rememberUpdatedState(onJump)
+    val canJump = ui.songSeconds != null && !ui.starting
     Column(modifier.fillMaxWidth()) {
-        Slider(
-            value = at,
-            onValueChange = { dragged = it },
-            onValueChangeFinished = {
-                dragged?.let { currentJump(it.toInt()) }
-                dragged = null
-            },
-            valueRange = 0f..length.toFloat(),
-            enabled = ui.songSeconds != null && !ui.starting,
-            thumb = { Box(Modifier.size(16.dp).background(colors.onSurface, CircleShape)) },
-            track = {
-                Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-                    val round = CornerRadius(size.height / 2)
-                    drawRoundRect(colors.surfaceVariant, cornerRadius = round)
-                    drawRoundRect(brush, size = Size(size.width * (at / length), size.height), cornerRadius = round)
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .semantics {
+                    contentDescription = "Place in the song"
+                    stateDescription = "${minutes(at.toInt())} of ${minutes(length)}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..length.toFloat())
+                    if (canJump) {
+                        setProgress { target ->
+                            currentJump(target.toInt().coerceIn(0, length))
+                            true
+                        }
+                    }
                 }
-            },
-            modifier = Modifier.fillMaxWidth().height(32.dp).semantics {
-                contentDescription = "Place in the song"
-                stateDescription = "${minutes(at.toInt())} of ${minutes(length)}"
-            },
-        )
+                .pointerInput(ui.position, length, canJump) {
+                    if (canJump) detectTapGestures { currentJump(placeAt(it.x, length).toInt()) }
+                }
+                .pointerInput(ui.position, length, canJump) {
+                    if (!canJump) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragged = placeAt(it.x, length) },
+                        onDragEnd = {
+                            dragged?.let { currentJump(it.toInt()) }
+                            dragged = null
+                        },
+                        onDragCancel = { dragged = null },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            dragged = placeAt(change.position.x, length)
+                        },
+                    )
+                },
+        ) {
+            val knob = SONG_BAR_KNOB.toPx() / 2
+            val thick = 6.dp.toPx()
+            val start = Offset(knob, (size.height - thick) / 2)
+            val whole = size.width - knob * 2
+            val played = whole * (at / length)
+            val round = CornerRadius(thick / 2)
+            drawRoundRect(colors.surfaceVariant, start, Size(whole, thick), round)
+            drawRoundRect(brush, start, Size(played, thick), round)
+            drawCircle(colors.onSurface, knob, Offset(knob + played, size.height / 2))
+        }
         Row(Modifier.fillMaxWidth().clearAndSetSemantics { }, horizontalArrangement = Arrangement.SpaceBetween) {
             listOf(minutes(at.toInt()), minutes(length)).forEach {
                 Text(it, fontSize = 13.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
             }
         }
     }
+}
+
+/** The round end of the song bar that marks the place in the song. */
+private val SONG_BAR_KNOB = 16.dp
+
+/** The place in a song of [length] seconds that's under a finger at [x] on the song bar. */
+private fun PointerInputScope.placeAt(x: Float, length: Int): Float {
+    val knob = SONG_BAR_KNOB.toPx() / 2
+    return ((x - knob) / (size.width - knob * 2).coerceAtLeast(1f)).coerceIn(0f, 1f) * length
 }
 
 /** Seconds as minutes and seconds, like 3:28. */
