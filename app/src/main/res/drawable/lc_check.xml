@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- lucide:check (Lucide, ISC license) -->
+<!-- coolicons:check (coolicons by Kryston Schwarze, MIT license) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M20 6L9 17l-5-5"
+        android:pathData="m6 12l4 4l8-8"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="2"
         android:strokeLineCap="round"
