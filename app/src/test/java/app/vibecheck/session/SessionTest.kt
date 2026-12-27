@@ -48,6 +48,9 @@ class SessionTest {
 
     @AfterTest fun tearDown() {
         Session.runner = null
+        // The clean-up queue is shared by every test. If a test fails partway, its clean-up has to
+        // finish while there's still a main thread, or the queue stays stuck and the rest fail too.
+        runBlocking(main) { TidyQueue.waitUntilDone(10_000) }
         Dispatchers.resetMain()
         main.close()
         host.folder.deleteRecursively()
@@ -606,6 +609,8 @@ class SessionTest {
 
         runner.send(Command.UndoOne(timeOf("b")))
         eventually("b to leave Undo's list") { recent() == listOf(song("a") to false) }
+        // As above, it leaves the list a moment before it's put back.
+        eventually("b to be put back") { song("b") in songs("src") }
         cleanUpDone()
         assertEquals(listOf(song("x")), songs("keep"))
         assertEquals(listOf(song("b"), song("c")), songs("src"))
@@ -615,6 +620,7 @@ class SessionTest {
         assertNull(Session.ui.value.undoLabel)
         runner.send(Command.UndoOne(timeOf("a")))
         eventually("a to leave Undo's list") { recent().isEmpty() }
+        eventually("a to be put back") { song("a") in songs("src") }
         cleanUpDone()
         assertEquals(listOf(song("a"), song("b"), song("c")), songs("src"))
         assertEquals(emptyList(), host.history.items.values.map { it.trackUri })

@@ -1,38 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- lucide:list-x (Lucide, ISC license) -->
+<!-- lucide-extended:triangle-alert-filled (Lucide Extended, ISC license) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M11 12H3"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M16 6H3"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M16 18H3"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="m19 10l-4 4"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="m15 10l4 4"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:pathData="M11.99 1.984a3 3 0 0 1 2.61 1.518l7.998 13.996l.092.174a3 3 0 0 1-2.688 4.326H4a3 3 0 0 1-2.617-4.496l7.999-14a3 3 0 0 1 2.608-1.518M12 16a1 1 0 1 0 0 2h.01a1 1 0 1 0 0-2zm0-8a1 1 0 0 0-1 1v4a1 1 0 1 0 2 0V9a1 1 0 0 0-1-1"
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd" />
 </vector>

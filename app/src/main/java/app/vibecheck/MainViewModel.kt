@@ -17,6 +17,7 @@ import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SavedPlaylists
+import app.vibecheck.newmusic.NewMusic
 import app.vibecheck.session.CarService
 import app.vibecheck.session.Command
 import app.vibecheck.session.Haptic
@@ -363,6 +364,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The Follow buttons on the song card and in Stats. */
     val follows = Follows(app, viewModelScope, prefs, client) { message = it }
+
+    init {
+        // Home loads who you follow too, but VibeCheck can also open straight onto a song that's
+        // playing, and its button has to know whether you follow the artist.
+        if (loggedIn) NewMusic.showSaved(app)
+    }
 
     /** History: the list, its limits, and putting songs back. */
     val historyPage = HistoryPage(viewModelScope, prefs, client, playlistLoader, { playlists }, { keepers }, { message = it })

@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- lucide:arrow-left (Lucide, ISC license) -->
+<!-- solar:alt-arrow-left-linear (Solar by 480 Design, CC BY 4.0) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:autoMirrored="true">
+    android:viewportHeight="24">
     <path
-        android:pathData="m12 19l-7-7l7-7m7 7H5"
+        android:pathData="M15 5L9 12L15 19"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
+        android:strokeWidth="1.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>
