@@ -18,6 +18,7 @@ import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.Prefs
 import app.vibecheck.data.SavedPlaylists
 import app.vibecheck.newmusic.NewMusic
+import app.vibecheck.session.CarButtons
 import app.vibecheck.session.CarService
 import app.vibecheck.session.Command
 import app.vibecheck.session.Haptic
@@ -71,6 +72,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var showButtonLabels by mutableStateOf(prefs.showButtonLabels)
         private set
     var keepScreenOn by mutableStateOf(KeepScreenOn.fromName(prefs.keepScreenOn))
+        private set
+    var carButtons by mutableStateOf(CarButtons.fromName(prefs.carButtons))
         private set
     var hapticStrength by mutableStateOf(HapticStrength.fromName(prefs.hapticStrength))
         private set
@@ -398,6 +401,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         longExtraSeconds = prefs.longExtraSeconds
         showButtonLabels = prefs.showButtonLabels
         keepScreenOn = KeepScreenOn.fromName(prefs.keepScreenOn)
+        carButtons = CarButtons.fromName(prefs.carButtons)
         hapticStrength = HapticStrength.fromName(prefs.hapticStrength)
         nudgeBeforeSkip = prefs.nudgeBeforeSkip
         voiceTones = prefs.voiceTones
@@ -502,6 +506,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateKeepScreenOn(choice: KeepScreenOn) {
         keepScreenOn = choice
         prefs.keepScreenOn = choice.name
+    }
+
+    fun updateCarButtons(choice: CarButtons) {
+        carButtons = choice
+        prefs.carButtons = choice.name
     }
 
     /** Vibrates for something just tapped or swiped, unless vibration is off. */

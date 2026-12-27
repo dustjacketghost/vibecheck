@@ -50,6 +50,8 @@ class CarService : MediaBrowserServiceCompat() {
 
     override fun onDestroy() {
         if (connected === this) connected = null
+        if (inCar) DebugLog.i("Android Auto disconnected")
+        inCar = false
         scope.cancel()
         super.onDestroy()
     }
@@ -69,6 +71,7 @@ class CarService : MediaBrowserServiceCompat() {
             return null
         }
         DebugLog.i("$clientPackageName connected")
+        if (clientPackageName == ANDROID_AUTO) inCar = true
         card.forgetProblem()
         val extras = Bundle().apply {
             putInt(
@@ -141,6 +144,13 @@ class CarService : MediaBrowserServiceCompat() {
 
         /** The service while a car is connected. Only touched on the main thread. */
         private var connected: CarService? = null
+
+        /**
+         * True while Android Auto is connected. The media card then puts its buttons in the car's
+         * order, and the car's forward and back buttons work. Only touched on the main thread.
+         */
+        var inCar = false
+            internal set
 
         /** Brings the line under the car's Listen button up to date after a change in the app. */
         fun refresh() {
