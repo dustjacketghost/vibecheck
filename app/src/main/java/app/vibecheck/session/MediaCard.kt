@@ -2,15 +2,19 @@ package app.vibecheck.session
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.view.KeyEvent
+import androidx.core.content.IntentCompat
 import androidx.media.utils.MediaConstants
 import app.vibecheck.R
 import app.vibecheck.data.DebugLog
+import app.vibecheck.data.Prefs
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -32,10 +36,16 @@ import kotlinx.coroutines.launch
  *
  * Android Auto draws its playing screen from the same media session, and it needs that session
  * before any song plays. So there's one card for as long as VibeCheck is in memory, switched on
- * only while listening.
+ * only while listening. While a car is connected, the buttons are in an order of their own (see
+ * [carButtons]), and the car's forward and back buttons keep and skip (see [CarPresses]).
  */
 internal class MediaCard private constructor(private val context: Context) {
     private val scope = MainScope()
+    private val prefs = Prefs(context)
+    private val carPresses = CarPresses()
+
+    /** Where button presses go. Tests listen in here. */
+    var send: (Command) -> Unit = Session::send
 
     // VibeCheck doesn't take voice searches: Listen only plays the playlist picked in Settings.
     @SuppressLint("MissingOnPlayFromSearch")
@@ -45,14 +55,33 @@ internal class MediaCard private constructor(private val context: Context) {
             override fun onPlay() = setPaused(false)
             override fun onPause() = setPaused(true)
             override fun onStop() = stop()
+            override fun onMediaButtonEvent(intent: Intent?): Boolean {
+                val key = intent?.let { IntentCompat.getParcelableExtra(it, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) }
+                if (key == null || !CarService.inCar) return super.onMediaButtonEvent(intent)
+                val pressed = key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0
+                if (pressed) DebugLog.i("The car sent ${KeyEvent.keyCodeToString(key.keyCode)}")
+                // Android only passes these two on if the card has Next and Previous buttons, and
+                // those would take the places beside Pause on the car's screen.
+                val forward = when (key.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> true
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> false
+                    else -> return super.onMediaButtonEvent(intent)
+                }
+                if (pressed) carPress(forward)
+                return true
+            }
+            override fun onSkipToNext() = carPress(forward = true)
+            override fun onSkipToPrevious() = carPress(forward = false)
             override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
                 if (mediaId == LISTEN) listen()
             }
             override fun onCustomAction(action: String?, extras: Bundle?) {
                 when (action) {
-                    ACTION_KEEP -> if (!Session.ui.value.kept) Session.send(Command.Keep)
-                    ACTION_SKIP -> Session.send(Command.SkipNow)
-                    ACTION_UNDO -> Session.send(Command.Undo)
+                    ACTION_KEEP -> if (!Session.ui.value.kept) send(Command.Keep)
+                    ACTION_SKIP -> send(Command.SkipNow)
+                    ACTION_UNDO -> send(Command.Undo)
+                    ACTION_ADD_SHORT -> addTime(prefs.extraSeconds)
+                    ACTION_ADD_LONG -> addTime(prefs.longExtraSeconds)
                     ACTION_STOP -> stop()
                 }
             }
@@ -131,10 +160,23 @@ internal class MediaCard private constructor(private val context: Context) {
             .apply { if (problem != null) setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, problem) }
             .build()
 
+    /** The car's own forward or back button, such as one on the steering wheel. */
+    private fun carPress(forward: Boolean) {
+        if (!CarService.inCar) return
+        val command = carPresses.commandFor(forward, CarButtons.fromName(prefs.carButtons), Session.ui.value)
+        DebugLog.i("The car's ${if (forward) "forward" else "back"} button: ${command ?: "nothing to do"}")
+        if (command != null) send(command)
+    }
+
+    /** Only while the countdown runs, as on the listening page. */
+    private fun addTime(seconds: Int) {
+        if (seconds > 0 && Session.ui.value.secondsLeft != null) send(Command.AddTime(seconds))
+    }
+
     /** Only pauses or carries on when that changes something, so a double tap can't undo itself. */
     private fun setPaused(paused: Boolean) {
         val ui = Session.ui.value
-        if (ui.track != null && ui.paused != paused) Session.send(Command.TogglePause)
+        if (ui.track != null && ui.paused != paused) send(Command.TogglePause)
     }
 
     private fun updateMetadata(ui: SessionUi) {
@@ -192,15 +234,63 @@ internal class MediaCard private constructor(private val context: Context) {
             // Speed 1 lets Android move the bar smoothly between the once-a-second updates.
             else -> builder.setState(PlaybackStateCompat.STATE_PLAYING, position, if (moving) 1f else 0f, now)
         }
-        // The order sets each button's place: Keep, Skip, Stop, then Undo when there's something to undo.
-        if (ui.track != null) {
-            builder.addCustomAction(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
-            builder.addCustomAction(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
-        }
-        builder.addCustomAction(customAction(ACTION_STOP, "Stop", R.drawable.lc_stop))
-        ui.undoLabel?.let { builder.addCustomAction(customAction(ACTION_UNDO, it, R.drawable.lc_undo)) }
+        (if (CarService.inCar) carButtons(ui) else phoneButtons(ui)).forEach(builder::addCustomAction)
         return builder.build()
     }
+
+    /** The order sets each button's place: Keep, Skip, Stop, then Undo when there's something to undo. */
+    private fun phoneButtons(ui: SessionUi) = buildList {
+        if (ui.track != null) {
+            add(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
+            add(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
+        }
+        add(customAction(ACTION_STOP, "Stop", R.drawable.lc_stop))
+        ui.undoLabel?.let { add(customAction(ACTION_UNDO, it, R.drawable.lc_undo)) }
+    }
+
+    /**
+     * Android Auto puts the first two beside Pause and the rest at the other side, and what doesn't
+     * fit in a menu. The add time buttons go in the middle, so Keep and Skip aren't side by side.
+     * In hands-on mode there's no countdown to add to, so Undo takes that place, or Stop until
+     * there's something to undo.
+     */
+    private fun carButtons(ui: SessionUi) = buildList {
+        val stop = customAction(ACTION_STOP, "Stop", R.drawable.lc_stop)
+        if (ui.track != null && ui.handsOn) {
+            val undo = ui.undoLabel?.let { customAction(ACTION_UNDO, it, R.drawable.lc_undo) }
+            add(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
+            add(undo ?: stop)
+            add(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
+            if (undo == null) return@buildList
+        } else if (ui.track != null) {
+            val long = prefs.longExtraSeconds
+            add(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
+            add(addTimeAction(ACTION_ADD_SHORT, prefs.extraSeconds))
+            if (long > 0) add(addTimeAction(ACTION_ADD_LONG, long))
+            add(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
+            ui.undoLabel?.let { add(customAction(ACTION_UNDO, it, R.drawable.lc_undo)) }
+        }
+        add(stop)
+    }
+
+    /** Cars show only the picture, so it has the number of seconds in it. There's one for each choice in Settings. */
+    private fun addTimeAction(action: String, seconds: Int) = customAction(
+        action,
+        "Add $seconds seconds",
+        when (seconds) {
+            5 -> R.drawable.car_add_5
+            10 -> R.drawable.car_add_10
+            15 -> R.drawable.car_add_15
+            20 -> R.drawable.car_add_20
+            25 -> R.drawable.car_add_25
+            30 -> R.drawable.car_add_30
+            40 -> R.drawable.car_add_40
+            45 -> R.drawable.car_add_45
+            50 -> R.drawable.car_add_50
+            60 -> R.drawable.car_add_60
+            else -> R.drawable.lc_add_time
+        },
+    )
 
     private fun customAction(action: String, name: String, icon: Int) =
         PlaybackStateCompat.CustomAction.Builder(action, name, icon).build()
@@ -248,6 +338,8 @@ internal class MediaCard private constructor(private val context: Context) {
         private const val ACTION_KEEP = "app.vibecheck.card.KEEP"
         private const val ACTION_SKIP = "app.vibecheck.card.SKIP"
         private const val ACTION_UNDO = "app.vibecheck.card.UNDO"
+        private const val ACTION_ADD_SHORT = "app.vibecheck.card.ADD_SHORT"
+        private const val ACTION_ADD_LONG = "app.vibecheck.card.ADD_LONG"
         private const val ACTION_STOP = "app.vibecheck.card.STOP"
     }
 }
