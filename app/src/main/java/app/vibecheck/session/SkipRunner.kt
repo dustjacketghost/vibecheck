@@ -39,6 +39,9 @@ import kotlin.math.abs
  * request limits, and keeps the countdown itself on the phone. When the phone goes quiet or
  * starts playing again, it checks straight away (see [soundCheckDue]).
  *
+ * In hands-on mode there's no countdown: a song plays until it's kept or skipped. One that plays to
+ * its end is left undecided. It stays in the playlist and comes up again in the next session.
+ *
  * A phone call pauses the session until Play is pressed, so no song is skipped, or taken out of
  * the playlist, while nobody is listening (see [watchForCalls]).
  */
@@ -47,6 +50,7 @@ class SkipRunner(
     private val config: SessionConfig,
     private var listenMs: Long,
     private var startPercent: Int,
+    private var handsOn: Boolean = false,
 ) {
     private val playlist = config.playlist
     private val keepers = config.keepers
@@ -68,6 +72,8 @@ class SkipRunner(
     /** The last few keeps and skips that haven't been taken back, oldest first, for Undo's list. */
     private val recent = ArrayDeque<Decision>()
     private val decided = mutableSetOf<Int>()
+    /** Songs that gave way to the next one without being kept or skipped. */
+    private val leftUndecided = mutableSetOf<Int>()
 
     private var kept = false
     private var deadline = 0L
@@ -76,6 +82,10 @@ class SkipRunner(
     private var lastPoll = 0L
     /** When the song playing now should end, by this phone's clock. 0 when that isn't known. */
     private var songEndsAt = 0L
+    /** How far into the song Spotify was at [placeAt], and the song's length. Null when that isn't known. */
+    private var placeMs: Long? = null
+    private var placeAt = 0L
+    private var songLengthMs = 0L
     private var skipRequestedAt = 0L
     /** Whether music was playing on this phone at the last look. */
     private var musicWasPlaying = false
@@ -228,6 +238,7 @@ class SkipRunner(
 
     /** Hands Spotify the next batch of songs, starting at queue index [from]. */
     private suspend fun playFrom(from: Int) {
+        val undecided = from > index && leaveUndecided()
         leftover = setOf(index, if (skipRequestedAt != 0L) index + 1 else index) - from
         choosingSince = 0L
         batchStart = from
@@ -237,7 +248,7 @@ class SkipRunner(
         lostSince = 0L
         beforeAsking = lastSeen
         startedPlayback = true
-        showComing(from)
+        showComing(from, undecided)
         // Set before asking, so that if the request fails, the usual wait and second try still follow.
         batchStartedAt = now()
         askedAt = batchStartedAt
@@ -249,13 +260,20 @@ class SkipRunner(
     }
 
     /** Puts song [i] on the card before Spotify plays it. The first song of a session waits for Spotify. */
-    private fun showComing(i: Int) {
+    private fun showComing(i: Int, lastUndecided: Boolean = false) {
         if (Session.ui.value.track == null) return
-        show(i, starting = true)
+        show(i, starting = true, lastUndecided = lastUndecided)
+    }
+
+    /** Notes it if the song playing until now was neither kept nor skipped. True if so. */
+    private fun leaveUndecided(): Boolean {
+        if (index < 0 || index in decided) return false
+        leftUndecided += index
+        return true
     }
 
     /** Puts song [i] on the card and the one after it behind, and gets the next few covers ready. */
-    private fun show(i: Int, starting: Boolean, track: Track = queue[i].track) {
+    private fun show(i: Int, starting: Boolean, track: Track = queue[i].track, lastUndecided: Boolean = false) {
         Session.update {
             // Already on the card when Spotify catches up, so what's known about the last song stays.
             val lastWasKept = if (it.starting) it.lastWasKept else it.kept
@@ -264,10 +282,12 @@ class SkipRunner(
                 nextTrack = queue.getOrNull(i + 1)?.track,
                 starting = starting,
                 lastWasKept = lastWasKept,
+                lastUndecided = if (it.starting) it.lastUndecided else lastUndecided,
                 kept = false,
                 position = i + 1,
                 total = queue.size,
                 secondsLeft = null,
+                songSeconds = null,
                 paused = false,
             )
         }
@@ -298,6 +318,10 @@ class SkipRunner(
             changeListen(command.seconds * 1000L)
             return null
         }
+        if (command is Command.HandsOn) {
+            changeHandsOn(command.on)
+            return null
+        }
         // Spotify is changing songs. Whatever was pressed was meant for the song that's leaving.
         if (command.needsSong && skipRequestedAt != 0L) return null
         if (command == Command.TogglePause) {
@@ -310,6 +334,11 @@ class SkipRunner(
         }
         if (command is Command.ChangeStart) {
             guarded { changeStart(command.percent) }
+            return null
+        }
+        if (command is Command.JumpTo) {
+            // Meant for a song that has ended by itself meanwhile.
+            if (command.position == index + 1) guarded { jumpTo(command.seconds * 1000L) }
             return null
         }
         if (command is Command.Choosing) {
@@ -352,7 +381,7 @@ class SkipRunner(
                 }
                 Command.SkipNow -> finished = skip()
                 Command.Undo, is Command.UndoOne, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
-                is Command.Choosing, Command.WaitForVoice, Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
+                is Command.HandsOn, is Command.JumpTo, is Command.Choosing, Command.WaitForVoice, Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
             }
             Unit
         }
@@ -375,12 +404,58 @@ class SkipRunner(
         publishCountdown()
     }
 
+    /** Switches hands-on mode on or off. Without it, the song playing now gets a fresh countdown. */
+    private fun changeHandsOn(on: Boolean) {
+        if (on == handsOn) return
+        handsOn = on
+        nudgeDue = false
+        if (pausedRemaining != null) pausedRemaining = listenMs else deadline = now() + listenMs
+        Session.update { it.copy(handsOn = on) }
+        DebugLog.i("Hands-on mode ${if (on) "on" else "off"}")
+        publishCountdown()
+    }
+
+    /** Goes to another part of the song playing now. */
+    private suspend fun jumpTo(ms: Long) {
+        if (current == null || kept || songLengthMs <= 0) return
+        // Landing on the very end would start the next song straight away.
+        val target = ms.coerceIn(0, (songLengthMs - JUMP_BEFORE_END_MS).coerceAtLeast(0))
+        client.seek(target)
+        nowAt(target)
+        // Spotify can report the old place for a moment, so the next check isn't due right away.
+        lastPoll = now()
+        DebugLog.i("Jumped to ${target / 1000} s in song ${index + 1}")
+        status("")
+        publishCountdown()
+    }
+
+    /** Notes that the song playing now is [ms] in, and so when it should end. */
+    private fun nowAt(ms: Long) {
+        placeMs = ms
+        placeAt = now()
+        songEndsAt = if (pausedRemaining == null && songLengthMs > 0) placeAt + (songLengthMs - ms).coerceAtLeast(0) else 0L
+    }
+
+    /** How far in the song is by now: it moves with the clock, except while paused. */
+    private fun placeNow(): Long? {
+        val place = placeMs ?: return null
+        val moved = if (pausedRemaining == null) now() - placeAt else 0L
+        return (place + moved).coerceIn(0, songLengthMs.coerceAtLeast(0))
+    }
+
+    /** Call this just before noting that the music has paused, so [placeNow] stays where it is now. */
+    private fun holdPlace() {
+        placeMs = placeNow()
+        placeAt = now()
+    }
+
     /** Pauses or carries on. The countdown pauses with the music. */
     private suspend fun togglePause() {
         if (current == null) return
         val paused = pausedRemaining
         if (paused == null) {
             unlessAlready(playing = false) { client.pause() }
+            holdPlace()
             pausedRemaining = (deadline - now()).coerceAtLeast(MIN_AFTER_RESUME_MS)
             pausedSince = now()
             pausedByYou = true
@@ -390,6 +465,7 @@ class SkipRunner(
             unlessAlready(playing = true) { client.resume(deviceId) }
             deadline = now() + paused
             pausedRemaining = null
+            placeMs?.let { nowAt(it) }
             pausedByYou = false
             heldByCall = false
             // Spotify can say yes and stay silent, as during a call. If no music follows, check.
@@ -421,7 +497,7 @@ class SkipRunner(
 
     /** Gives the song playing now more time before it's skipped. */
     private fun addTime(ms: Long) {
-        if (current == null || kept || skipRequestedAt != 0L) return
+        if (current == null || kept || handsOn || skipRequestedAt != 0L) return
         val paused = pausedRemaining
         if (paused != null) pausedRemaining = paused + ms else deadline = maxOf(deadline, now()) + ms
         listen?.addTimes = (listen?.addTimes ?: 0) + 1
@@ -456,6 +532,8 @@ class SkipRunner(
         val duration = entry.track.durationMs
         if (duration <= 0) return
         client.seek(duration * percent / 100)
+        nowAt(duration * percent / 100)
+        lastPoll = now()
         if (pausedRemaining != null) {
             pausedRemaining = listenMs
         } else {
@@ -642,6 +720,7 @@ class SkipRunner(
         // Between songs, the next one is put on hold when it arrives (see onNewSong).
         if (current == null || skipRequestedAt != 0L) return
         if (pausedRemaining == null) {
+            holdPlace()
             pausedRemaining = (deadline - n).coerceAtLeast(MIN_AFTER_RESUME_MS)
             pausedSince = n
             listen?.observe(false, n)
@@ -727,7 +806,7 @@ class SkipRunner(
         return null
     }
 
-    private fun isCountingDown() = current != null && !kept && pausedRemaining == null && skipRequestedAt == 0L
+    private fun isCountingDown() = current != null && !handsOn && !kept && pausedRemaining == null && skipRequestedAt == 0L
 
     /** Finds which of our songs Spotify is playing. Prefers the current one or later. */
     private fun queueIndexOf(track: Track): Int? {
@@ -870,7 +949,7 @@ class SkipRunner(
         // When Spotify runs out of songs in a batch it may stop on, or jump back to, a song
         // we've already been through. Either way, it's time for the next batch.
         val batchFinished = index == batchEnd - 1 && !state.isPlaying &&
-            ((playing == index && state.progressMs < 1_000) || (playing < index && playing in decided))
+            ((playing == index && state.progressMs < 1_000) || (playing < index && (playing in decided || playing in leftUndecided)))
         if (batchFinished) {
             if (batchEnd < queue.size) {
                 playFrom(batchEnd)
@@ -928,6 +1007,9 @@ class SkipRunner(
     private fun noteSongEnd(state: PlaybackState, n: Long) {
         val length = state.track?.durationMs?.takeIf { it > 0 } ?: current?.track?.durationMs ?: 0L
         songEndsAt = if (state.isPlaying && length > 0) n + (length - state.progressMs).coerceAtLeast(0) else 0L
+        songLengthMs = length
+        placeMs = state.progressMs
+        placeAt = n
     }
 
     private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
@@ -940,6 +1022,7 @@ class SkipRunner(
             // For the genres in Stats. Spotify's "now playing" names the artists; the playlist does too.
             artistIds = state.track?.artistIds.orEmpty().ifEmpty { queue[newIndex].track.artistIds },
         )
+        val undecided = newIndex > index && leaveUndecided()
         index = newIndex
         recoveredThisSong = false
         kept = false
@@ -954,15 +1037,22 @@ class SkipRunner(
                 artistIds = it.artistIds.ifEmpty { state.track?.artistIds.orEmpty() },
             )
         }
-        show(newIndex, starting = false, track = track)
+        show(newIndex, starting = false, track = track, lastUndecided = undecided)
         status("")
 
         // Not known yet for this song. If it's told to start part-way in, its end moves too, so
         // the next check works it out.
         songEndsAt = 0L
+        songLengthMs = state.track?.durationMs?.takeIf { it > 0 } ?: track.durationMs
+        placeMs = state.progressMs
+        placeAt = now()
         if (startPercent > 0 && track.durationMs > 0) {
             val target = track.durationMs * startPercent / 100
-            if (state.progressMs < target - 3_000) quietly { client.seek(target) }
+            if (state.progressMs < target - 3_000) quietly {
+                client.seek(target)
+                placeMs = target
+                placeAt = now()
+            }
         }
 
         val n = now()
@@ -983,11 +1073,19 @@ class SkipRunner(
     private fun publishCountdown() {
         val paused = pausedRemaining
         val leftMs = when {
-            current == null || kept || skipRequestedAt != 0L -> null
+            current == null || kept || handsOn || skipRequestedAt != 0L -> null
             paused != null -> paused
             else -> (deadline - now()).coerceAtLeast(0)
         }
-        Session.update { it.copy(secondsLeft = leftMs?.let { ms -> ((ms + 999) / 1000).toInt() }, paused = paused != null && !it.starting) }
+        val placeMs = if (current == null || !handsOn || skipRequestedAt != 0L || songLengthMs <= 0) null else placeNow()
+        Session.update {
+            it.copy(
+                secondsLeft = leftMs?.let { ms -> ((ms + 999) / 1000).toInt() },
+                songSeconds = placeMs?.let { ms -> (ms / 1000).toInt() },
+                songLength = (songLengthMs / 1000).toInt(),
+                paused = paused != null && !it.starting,
+            )
+        }
     }
 
     // ---------- Finding the phone ----------
@@ -1078,6 +1176,8 @@ class SkipRunner(
         const val VOICE_WAIT_MS = 4_000L
         /** How long before a skip the nudge comes. */
         const val NUDGE_MS = 5_000L
+        /** Jumping to the end of a song stops this far before it. */
+        const val JUMP_BEFORE_END_MS = 3_000L
         const val MAX_PAUSE_MS = 30 * 60_000L
         const val MAX_FAILURES = 5
         const val DEVICE_ATTEMPTS = 10

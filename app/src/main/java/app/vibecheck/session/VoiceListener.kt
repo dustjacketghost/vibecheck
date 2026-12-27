@@ -232,6 +232,7 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
         }
         show(
             when {
+                ui.handsOn && (command == VoiceCommand.ADD_TIME || command == VoiceCommand.ADD_LONG_TIME) -> "Hands-on mode has no countdown to add to"
                 send is Command.AddTime -> "Added ${send.seconds} seconds"
                 command == VoiceCommand.ADD_LONG_TIME && prefs.longExtraSeconds == 0 -> "The long add-time button is off"
                 else -> "Heard “${phrase.words}”"

@@ -919,6 +919,101 @@ class SessionTest {
         stop(runner, result)
     }
 
+    // ---------- Hands-on mode ----------
+
+    private fun CoroutineScope.startHandsOn(keepers: Playlist?, listenMs: Long = 2_000): Pair<SkipRunner, Deferred<String>> {
+        Session.update { SessionUi(running = true, handsOn = true) }
+        val runner = SkipRunner(host, SessionConfig(source, SortOrder.PLAYLIST, keepers), listenMs, 0, handsOn = true)
+        Session.runner = runner
+        return runner to async(main) { runner.run() }
+    }
+
+    @Test fun handsOnNothingIsSkippedUntilYouDoIt() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = startHandsOn(Playlist.LikedSongs)
+        playing("a")
+        delay(4_000) // twice the listening time
+        val ui = Session.ui.value
+        assertEquals(song("a"), ui.track?.uri)
+        assertEquals(null, ui.secondsLeft, "there's no countdown")
+        assertEquals(200, ui.songLength)
+        assertTrue((ui.songSeconds ?: -1) in 5..12, "the bar says ${ui.songSeconds} s")
+        assertEquals(0, host.nudges)
+        runner.send(Command.SkipNow)
+        playing("b")
+        cleanUpDone()
+        assertEquals(listOf(song("b")), songs("src"), "a skip by hand still cleans up")
+        stop(runner, result)
+    }
+
+    @Test fun handsOnASongThatEndsIsLeftUndecided() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = startHandsOn(Playlist.LikedSongs)
+        playing("a")
+        spotify.songEnds()
+        playing("b")
+        assertTrue(Session.ui.value.lastUndecided)
+        assertEquals(null, Session.ui.value.undoLabel)
+        cleanUpDone()
+        assertEquals(listOf(song("a"), song("b")), songs("src"), "it stays in the playlist, even with clean-up on")
+        assertTrue(host.history.items.isEmpty(), "it isn't in History")
+        // The last song ends too. Spotify stops, and so does the session.
+        spotify.songEnds()
+        assertEquals("That's every song. You kept 0.", result.await())
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+        assertTrue(runBlocking { host.heard.load("src") }.isEmpty(), "both play again next time")
+        runner.send(Command.Stop)
+        Unit
+    }
+
+    @Test fun handsOnTheNextBatchFollowsSongsThatEnded() = runBlocking {
+        val names = (1..52).map { "s$it" }
+        spotify.playlists["src"] = names.map { song(it) }.toMutableList()
+        val (runner, result) = startHandsOn(null)
+        playing("s1")
+        spotify.songEnds()
+        playing("s2")
+        // On to the last song of the first batch.
+        for (i in 2..49) { runner.send(Command.SkipNow); playing("s${i + 1}") }
+        // It ends, and Spotify goes back to the first song and stops there. That one was never decided.
+        spotify.batchEndsAtFirstSong()
+        playing("s51")
+        stop(runner, result)
+    }
+
+    @Test fun handsOnJumpingMovesTheBarAndCanWaitForPlay() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = startHandsOn(null)
+        playing("a")
+        runner.send(Command.TogglePause)
+        eventually("the pause") { Session.ui.value.paused }
+        runner.send(Command.JumpTo(position = 2, seconds = 50)) // not the song playing
+        runner.send(Command.JumpTo(position = 1, seconds = 120))
+        eventually("the bar to move") { Session.ui.value.songSeconds == 120 }
+        assertEquals(1, spotify.calls.count { it == "seek" })
+        delay(2_000)
+        assertEquals(120, Session.ui.value.songSeconds, "it stands still while paused")
+        runner.send(Command.TogglePause)
+        eventually("the bar to move on", timeoutMs = 4_000) { (Session.ui.value.songSeconds ?: 0) in 121..125 }
+        stop(runner, result)
+    }
+
+    @Test fun turningHandsOnOffStartsAFreshCountdown() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = startHandsOn(null, listenMs = 3_000)
+        playing("a")
+        delay(4_000)
+        runner.send(Command.HandsOn(false))
+        eventually("the countdown") { Session.ui.value.secondsLeft == 3 }
+        assertEquals(null, Session.ui.value.songSeconds)
+        playing("b")
+        runner.send(Command.HandsOn(true))
+        eventually("the countdown to go") { Session.ui.value.secondsLeft == null && Session.ui.value.songSeconds != null }
+        delay(4_000)
+        assertEquals(song("b"), Session.ui.value.track?.uri)
+        stop(runner, result)
+    }
+
     // ---------- New music: songs that aren't in a playlist ----------
 
     private fun CoroutineScope.startNewMusic(vararg names: String, keepers: Playlist = keepersList): Pair<SkipRunner, Deferred<String>> {

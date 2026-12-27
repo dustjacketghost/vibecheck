@@ -183,11 +183,15 @@ internal class MediaCard private constructor(private val context: Context) {
         val track = ui.track
         val title = track?.name ?: ui.playlist?.name ?: context.getString(R.string.app_name)
         val subtitle = ui.subtitle()
-        // The progress bar shows the countdown, so its length is the listening time.
-        // While a kept song plays through there's no countdown, and no bar.
-        val countdownMs = if (ui.secondsLeft != null) ui.listenSeconds * 1000L else null
+        // The progress bar shows the countdown, so its length is the listening time. In hands-on
+        // mode it shows the song itself. With neither, there's no bar.
+        val barMs = when {
+            ui.secondsLeft != null -> ui.listenSeconds * 1000L
+            ui.songSeconds != null -> ui.songLength * 1000L
+            else -> null
+        }
         val explicit = track?.explicit == true
-        val key = listOf(title, subtitle, countdownMs, art, ui.playlist?.name, explicit)
+        val key = listOf(title, subtitle, barMs, art, ui.playlist?.name, explicit)
         if (key == lastMetadata) return
         lastMetadata = key
         val metadata = MediaMetadataCompat.Builder()
@@ -197,7 +201,7 @@ internal class MediaCard private constructor(private val context: Context) {
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
             .apply {
                 ui.playlist?.name?.let { putString(MediaMetadataCompat.METADATA_KEY_ALBUM, it) }
-                countdownMs?.let { putLong(MediaMetadataCompat.METADATA_KEY_DURATION, it) }
+                barMs?.let { putLong(MediaMetadataCompat.METADATA_KEY_DURATION, it) }
                 // Android draws its own small E beside the artist for this.
                 if (explicit) {
                     putLong(MediaConstants.METADATA_KEY_IS_EXPLICIT, MediaConstants.METADATA_VALUE_ATTRIBUTE_PRESENT)
@@ -216,18 +220,19 @@ internal class MediaCard private constructor(private val context: Context) {
                     PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
             )
         val secondsLeft = ui.secondsLeft
-        val position = if (secondsLeft != null) {
-            ((ui.listenSeconds - secondsLeft).coerceAtLeast(0)) * 1000L
-        } else {
-            PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN
+        val position = when {
+            secondsLeft != null -> ((ui.listenSeconds - secondsLeft).coerceAtLeast(0)) * 1000L
+            ui.songSeconds != null -> ui.songSeconds * 1000L
+            else -> PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN
         }
+        val moving = secondsLeft != null || ui.songSeconds != null
         val now = SystemClock.elapsedRealtime()
         when {
             // A spinner in the Pause button's place while VibeCheck connects or loads songs.
             ui.track == null -> builder.setState(PlaybackStateCompat.STATE_CONNECTING, position, 0f, now)
             ui.paused -> builder.setState(PlaybackStateCompat.STATE_PAUSED, position, 0f, now)
             // Speed 1 lets Android move the bar smoothly between the once-a-second updates.
-            else -> builder.setState(PlaybackStateCompat.STATE_PLAYING, position, if (secondsLeft != null) 1f else 0f, now)
+            else -> builder.setState(PlaybackStateCompat.STATE_PLAYING, position, if (moving) 1f else 0f, now)
         }
         (if (CarService.inCar) carButtons(ui) else phoneButtons(ui)).forEach(builder::addCustomAction)
         return builder.build()
@@ -246,9 +251,18 @@ internal class MediaCard private constructor(private val context: Context) {
     /**
      * Android Auto puts the first two beside Pause and the rest at the other side, and what doesn't
      * fit in a menu. The add time buttons go in the middle, so Keep and Skip aren't side by side.
+     * In hands-on mode there's no countdown to add to, so Undo takes that place, or Stop until
+     * there's something to undo.
      */
     private fun carButtons(ui: SessionUi) = buildList {
-        if (ui.track != null) {
+        val stop = customAction(ACTION_STOP, "Stop", R.drawable.lc_stop)
+        if (ui.track != null && ui.handsOn) {
+            val undo = ui.undoLabel?.let { customAction(ACTION_UNDO, it, R.drawable.lc_undo) }
+            add(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
+            add(undo ?: stop)
+            add(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
+            if (undo == null) return@buildList
+        } else if (ui.track != null) {
             val long = prefs.longExtraSeconds
             add(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
             add(addTimeAction(ACTION_ADD_SHORT, prefs.extraSeconds))
@@ -256,7 +270,7 @@ internal class MediaCard private constructor(private val context: Context) {
             add(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
             ui.undoLabel?.let { add(customAction(ACTION_UNDO, it, R.drawable.lc_undo)) }
         }
-        add(customAction(ACTION_STOP, "Stop", R.drawable.lc_stop))
+        add(stop)
     }
 
     /** Cars show only the picture, so it has the number of seconds in it. There's one for each choice in Settings. */

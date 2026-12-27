@@ -105,13 +105,13 @@ class CarServiceTest {
         undoLabel = "Undo skip: Another song",
     )
 
-    /** Shows [song] on the card, and waits until a connected car would see it. Returns its buttons in order. */
-    private fun buttonsInOrder(inCar: Boolean): List<String> {
+    /** Shows [ui] on the card, and waits until a connected car would see it. Returns its buttons in order. */
+    private fun buttonsInOrder(inCar: Boolean, ui: SessionUi = song): List<String> {
         lateinit var controller: MediaControllerCompat
         instrumentation.runOnMainSync {
             CarService.inCar = inCar
-            Session.update { song }
-            MediaCard.get(context).update(song) {}
+            Session.update { ui }
+            MediaCard.get(context).update(ui) {}
             controller = MediaControllerCompat(context, browser.sessionToken)
         }
         val end = System.currentTimeMillis() + 5_000
@@ -123,6 +123,12 @@ class CarServiceTest {
         listOf("Keep", "Add 10 seconds", "Add 45 seconds", "Skip", "Undo skip: Another song", "Stop"),
         buttonsInOrder(inCar = true),
     )
+
+    @Test fun inHandsOnModeUndoOrStopSitsBetweenKeepAndSkipInTheCar() {
+        val handsOn = song.copy(handsOn = true, secondsLeft = null, songSeconds = 90, songLength = 200)
+        assertEquals(listOf("Keep", "Undo skip: Another song", "Skip", "Stop"), buttonsInOrder(inCar = true, handsOn))
+        assertEquals(listOf("Keep", "Stop", "Skip"), buttonsInOrder(inCar = true, handsOn.copy(undoLabel = null)))
+    }
 
     @Test fun thePhonesCardKeepsItsOrder() =
         assertEquals(listOf("Keep", "Skip", "Stop", "Undo skip: Another song"), buttonsInOrder(inCar = false))

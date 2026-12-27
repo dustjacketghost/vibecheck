@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -60,6 +61,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -67,15 +69,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
@@ -188,8 +195,14 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
             )
         }
 
-        // Add-time pills: a short and a long amount, both set in settings. They only work while the countdown runs.
-        Row(
+        // Hands-on mode has no countdown to add to, so the song's own bar takes this place.
+        if (ui.handsOn) {
+            SongBar(ui, Modifier.padding(bottom = 10.dp)) { seconds ->
+                vm.vibrate(Haptic.TICK)
+                vm.jumpTo(ui.position, seconds)
+            }
+        } else Row(
+            // Add-time pills: a short and a long amount, both set in settings. They only work while the countdown runs.
             Modifier.fillMaxWidth().padding(bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
@@ -325,7 +338,11 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 HorizontalDivider()
                 ListenSettings(vm)
                 Text(
-                    "Changes apply to the song playing now. A new start point jumps the song there and restarts its countdown.",
+                    if (vm.handsOn) {
+                        "Changes apply to the song playing now. A new start point jumps the song there."
+                    } else {
+                        "Changes apply to the song playing now. A new start point jumps the song there and restarts its countdown."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -532,7 +549,7 @@ private fun SwipeCard(
                 KeepStamp(ui.kept, keepAlpha)
                 SkipStamp(skipAlpha)
             }
-            RingTimer(ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            if (!ui.handsOn) RingTimer(ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
 
         if (leaving != null && !leaving.gone) {
@@ -549,9 +566,14 @@ private fun SwipeCard(
             ) {
                 val gone = leaving.ui.track
                 SongFace(gone, gone?.name.orEmpty(), gone?.artists.orEmpty(), follow = { if (gone != null) follow(gone, false) }) {
-                    if (leaving.toRight) KeepStamp(kept = true, alpha = 1f) else SkipStamp(1f)
+                    when {
+                        // It ended by itself, so it was neither.
+                        ui.lastUndecided -> Unit
+                        leaving.toRight -> KeepStamp(kept = true, alpha = 1f)
+                        else -> SkipStamp(1f)
+                    }
                 }
-                RingTimer(leaving.ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                if (!leaving.ui.handsOn) RingTimer(leaving.ui, Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
         }
     }
@@ -617,6 +639,86 @@ private fun BoxScope.KeepStamp(kept: Boolean, alpha: Float) =
 @Composable
 private fun BoxScope.SkipStamp(alpha: Float) =
     Stamp("SKIP", MaterialTheme.colorScheme.secondary, alpha, 10f, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+
+/**
+ * How far in the song is, in hands-on mode. Dragging or tapping it goes to another part of the song,
+ * once the finger is lifted.
+ */
+@Composable
+private fun SongBar(ui: SessionUi, modifier: Modifier = Modifier, onJump: (seconds: Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val brush = LocalAccent.current.gradient
+    // Where the finger has dragged it to. A new song drops it.
+    var dragged by remember(ui.position) { mutableStateOf<Float?>(null) }
+    // While the next song is still starting, its length is already known from the playlist.
+    val length = (if (ui.songSeconds != null) ui.songLength else ((ui.track?.durationMs ?: 0L) / 1000).toInt()).coerceAtLeast(1)
+    val at = (dragged ?: (ui.songSeconds ?: 0).toFloat()).coerceIn(0f, length.toFloat())
+    val currentJump by rememberUpdatedState(onJump)
+    val canJump = ui.songSeconds != null && !ui.starting
+    Column(modifier.fillMaxWidth()) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .semantics {
+                    contentDescription = "Place in the song"
+                    stateDescription = "${minutes(at.toInt())} of ${minutes(length)}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..length.toFloat())
+                    if (canJump) {
+                        setProgress { target ->
+                            currentJump(target.toInt().coerceIn(0, length))
+                            true
+                        }
+                    }
+                }
+                .pointerInput(ui.position, length, canJump) {
+                    if (canJump) detectTapGestures { currentJump(placeAt(it.x, length).toInt()) }
+                }
+                .pointerInput(ui.position, length, canJump) {
+                    if (!canJump) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragged = placeAt(it.x, length) },
+                        onDragEnd = {
+                            dragged?.let { currentJump(it.toInt()) }
+                            dragged = null
+                        },
+                        onDragCancel = { dragged = null },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            dragged = placeAt(change.position.x, length)
+                        },
+                    )
+                },
+        ) {
+            val knob = SONG_BAR_KNOB.toPx() / 2
+            val thick = 6.dp.toPx()
+            val start = Offset(knob, (size.height - thick) / 2)
+            val whole = size.width - knob * 2
+            val played = whole * (at / length)
+            val round = CornerRadius(thick / 2)
+            drawRoundRect(colors.surfaceVariant, start, Size(whole, thick), round)
+            drawRoundRect(brush, start, Size(played, thick), round)
+            drawCircle(colors.onSurface, knob, Offset(knob + played, size.height / 2))
+        }
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics { }, horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(minutes(at.toInt()), minutes(length)).forEach {
+                Text(it, fontSize = 13.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** The round end of the song bar that marks the place in the song. */
+private val SONG_BAR_KNOB = 16.dp
+
+/** The place in a song of [length] seconds that's under a finger at [x] on the song bar. */
+private fun PointerInputScope.placeAt(x: Float, length: Int): Float {
+    val knob = SONG_BAR_KNOB.toPx() / 2
+    return ((x - knob) / (size.width - knob * 2).coerceAtLeast(1f)).coerceIn(0f, 1f) * length
+}
+
+/** Seconds as minutes and seconds, like 3:28. */
+internal fun minutes(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
 /** A pill above the media buttons that gives the song playing now [seconds] more. */
 @Composable

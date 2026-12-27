@@ -65,6 +65,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var startPercent by mutableIntStateOf(prefs.startPercent)
         private set
+    var handsOn by mutableStateOf(prefs.handsOn)
+        private set
     var extraSeconds by mutableIntStateOf(prefs.extraSeconds)
         private set
     var longExtraSeconds by mutableIntStateOf(prefs.longExtraSeconds)
@@ -397,6 +399,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun settingsRestored() {
         listenSeconds = prefs.listenSeconds
         startPercent = prefs.startPercent
+        handsOn = prefs.handsOn
         extraSeconds = prefs.extraSeconds
         longExtraSeconds = prefs.longExtraSeconds
         showButtonLabels = prefs.showButtonLabels
@@ -496,6 +499,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listenSeconds = seconds
         prefs.listenSeconds = seconds
         Session.send(Command.ChangeListen(seconds))
+    }
+
+    /** Turns hands-on mode on or off, for the song playing now too. */
+    fun updateHandsOn(on: Boolean) {
+        handsOn = on
+        prefs.handsOn = on
+        Session.send(Command.HandsOn(on))
+    }
+
+    /** Goes to another part of the song at [position]. The bar moves right away, before Spotify does. */
+    fun jumpTo(position: Int, seconds: Int) {
+        Session.update { if (it.position == position && it.songSeconds != null) it.copy(songSeconds = seconds) else it }
+        Session.send(Command.JumpTo(position, seconds))
     }
 
     fun updateShowButtonLabels(show: Boolean) {
