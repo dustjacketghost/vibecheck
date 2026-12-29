@@ -38,22 +38,36 @@ import app.vibecheck.session.VoiceCommand
 import app.vibecheck.session.VoiceState
 import app.vibecheck.session.VoiceWords
 
+/** Whether voice commands are switched on and can work, so the phone lets VibeCheck use the microphone. */
+@Composable
+internal fun voiceIsOn(vm: MainViewModel): Boolean = vm.voiceCommands && Voice.problem(LocalContext.current) == null
+
 /**
- * The switch for voice commands, in Settings and in the listening page's quick settings. Turning
- * them on asks for the microphone the first time.
+ * Turns voice commands on or off. Turning them on asks for the microphone the first time, and
+ * [onRefused] runs if the answer is no, along with a message at the bottom of the page.
  */
 @Composable
-internal fun VoiceSwitch(vm: MainViewModel, detail: String) {
+internal fun rememberVoiceToggle(vm: MainViewModel, onRefused: () -> Unit = {}): (Boolean) -> Unit {
     val context = LocalContext.current
     val askForMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) vm.updateVoiceCommands(true)
-        else vm.message = "Voice commands need the microphone. You can allow it in Android's settings, under Apps, VibeCheck, Permissions."
+        if (allowed) {
+            vm.updateVoiceCommands(true)
+        } else {
+            vm.message = "Voice commands need the microphone. You can allow it in Android's settings, under Apps, VibeCheck, Permissions."
+            onRefused()
+        }
     }
+    return { on -> if (on && !Voice.hasPermission(context)) askForMic.launch(Manifest.permission.RECORD_AUDIO) else vm.updateVoiceCommands(on) }
+}
+
+/** The switch for voice commands, in Settings and in the listening page's quick settings. */
+@Composable
+internal fun VoiceSwitch(vm: MainViewModel, detail: String) {
     SwitchRow(
         "Voice commands",
-        if (SpeechEngine.fitsThisPhone) detail else Voice.problem(context),
-        vm.voiceCommands && Voice.problem(context) == null,
-        { on -> if (on && !Voice.hasPermission(context)) askForMic.launch(Manifest.permission.RECORD_AUDIO) else vm.updateVoiceCommands(on) },
+        if (SpeechEngine.fitsThisPhone) detail else Voice.problem(LocalContext.current),
+        voiceIsOn(vm),
+        rememberVoiceToggle(vm),
         enabled = SpeechEngine.fitsThisPhone,
     )
 }
