@@ -138,10 +138,16 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
             IconButton(onClick = { showQuickSettings = true }) {
                 Icon(Lucide.Settings, contentDescription = "Quick settings", tint = colors.onSurfaceVariant)
             }
-            TextButton(onClick = { SessionService.stop(context) }) {
-                Icon(Lucide.Stop, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Stop", color = colors.onSurfaceVariant)
+            if (vm.showButtonLabels) {
+                TextButton(onClick = { SessionService.stop(context) }) {
+                    Icon(Lucide.Stop, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Stop", color = colors.onSurfaceVariant)
+                }
+            } else {
+                IconButton(onClick = { SessionService.stop(context) }) {
+                    Icon(Lucide.Stop, contentDescription = "Stop", tint = colors.onSurfaceVariant)
+                }
             }
         }
         // As tall as the song count from the start, so nothing moves when the count shows up.
