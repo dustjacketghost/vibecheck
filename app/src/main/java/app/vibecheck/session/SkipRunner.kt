@@ -3,6 +3,7 @@ package app.vibecheck.session
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.Outcome
 import app.vibecheck.data.SessionSummary
+import app.vibecheck.spotify.AlbumSpot
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
@@ -21,6 +22,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlin.math.abs
+
+/**
+ * True if Spotify last started a song that was asked for as part of its album, after ignoring a list
+ * of songs. The next session starts that way, until VibeCheck is closed.
+ */
+@Volatile
+internal var byAlbumWorkedLast = false
 
 /**
  * Runs one listening session. It loads the playlist, sorts it, and hands Spotify the songs
@@ -42,6 +50,9 @@ import kotlin.math.abs
  *
  * In hands-on mode there's no countdown: a song plays until it's kept or skipped. One that plays to
  * its end is left undecided. It stays in the playlist and comes up again in the next session.
+ *
+ * Now and then Spotify says yes to a list of songs and then plays nothing. Then VibeCheck asks for one
+ * song at a time instead, each as part of its album (see [askForSongs]).
  *
  * A phone call pauses the session until Play is pressed, so no song is skipped, or taken out of
  * the playlist, while nobody is listening (see [watchForCalls]).
@@ -68,6 +79,10 @@ class SkipRunner(
     private var batchStart = 0
     private var batchEnd = 0
     private var deviceId = ""
+    /** True while songs are asked for one at a time, each as part of its album. See [askForSongs]. */
+    private var byAlbum = byAlbumWorkedLast
+    /** The album the song playing now was asked for in. Null if it was asked for in a list. */
+    private var albumUri: String? = null
 
     private var lastDecision: Decision? = null
     /** The last few keeps and skips that haven't been taken back, oldest first, for Undo's list. */
@@ -133,6 +148,8 @@ class SkipRunner(
     private var recoveredThisSong = false
     private var batchStartedAt = 0L
     private var retriedStart = false
+    /** True once Spotify has said yes to the last request for songs. */
+    private var askedOk = false
 
     private val current: PlaylistEntry? get() = queue.getOrNull(index)
 
@@ -281,7 +298,6 @@ class SkipRunner(
         leftover = setOf(index, if (skipRequestedAt != 0L) index + 1 else index) - from
         choosingSince = 0L
         batchStart = from
-        batchEnd = minOf(queue.size, from + BATCH_SIZE)
         index = -1
         skipRequestedAt = 0L
         lostSince = 0L
@@ -292,10 +308,47 @@ class SkipRunner(
         batchStartedAt = now()
         askedAt = batchStartedAt
         retriedStart = false
-        client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
+        askForSongs()
         batchStartedAt = now()
         askedAt = batchStartedAt
         lastPoll = batchStartedAt
+    }
+
+    /**
+     * Asks Spotify to play the songs from [batchStart] on.
+     *
+     * Usually that's a list of songs. Some versions of Spotify's Android app say yes to a list and then
+     * play nothing, but do play the same song when it's asked for as part of its album. That way there's
+     * only one song at a time, because Spotify carries on with the album after it, and each song
+     * costs one request more. So it's only used once a list has been ignored.
+     */
+    private suspend fun askForSongs() {
+        askedOk = false
+        batchEnd = if (byAlbum) batchStart + 1 else minOf(queue.size, batchStart + BATCH_SIZE)
+        val spot = if (byAlbum) albumSpot(queue[batchStart].track) else null
+        albumUri = spot?.albumUri
+        if (spot == null) {
+            client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
+        } else {
+            client.playInAlbum(deviceId, spot)
+        }
+        askedOk = true
+    }
+
+    /** Looks up which album [track] is on. Null if that can't be found out. */
+    private suspend fun albumSpot(track: Track): AlbumSpot? {
+        val spot = try {
+            client.albumSpot(track.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NotLoggedInException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.e("Couldn't look up a song's album", e)
+            null
+        }
+        if (spot != null && spot.trackUri != track.uri) standIns[spot.trackUri] = track.uri
+        return spot
     }
 
     /** Puts song [i] on the card before Spotify plays it. The first song of a session waits for Spotify. */
@@ -941,11 +994,14 @@ class SkipRunner(
                 if (!retriedStart && waited > START_RETRY_MS) {
                     // Spotify said yes but isn't playing. Wake the phone and ask once more.
                     retriedStart = true
-                    DebugLog.e("Nothing playing ${waited / 1000} s after play (Spotify reports: ${describe(state)}); asking again")
+                    // If Spotify said yes, the same request again would most likely be ignored too, so ask
+                    // the other way. If the request never got through, nothing was wrong with it.
+                    if (askedOk) byAlbum = !byAlbum
+                    DebugLog.e("Nothing playing ${waited / 1000} s after play (Spotify reports: ${describe(state)}); asking again, ${if (byAlbum) "for one song in its album" else "for a list of songs"}")
                     status("Nudging Spotify…")
                     beforeAsking = state
                     quietly { client.transferPlayback(deviceId) }
-                    client.playTracks(deviceId, queue.subList(batchStart, batchEnd).map { it.track.uri })
+                    askForSongs()
                     askedAt = now()
                     return null
                 }
@@ -955,8 +1011,11 @@ class SkipRunner(
                 }
                 return null
             }
-            // The last song of this batch ended: hand Spotify the next batch.
-            if (index == batchEnd - 1 && batchEnd < queue.size) {
+            // The last song of this batch ended: hand Spotify the next batch. With one song at a time
+            // every song is the last one, so then it has to have really ended, or given way to the next
+            // on its album. Otherwise someone chose other music.
+            val over = albumUri == null || state?.contextUri == albumUri || (songEndsAt != 0L && n >= songEndsAt)
+            if (index == batchEnd - 1 && batchEnd < queue.size && over) {
                 playFrom(batchEnd)
                 return null
             }
@@ -1056,6 +1115,11 @@ class SkipRunner(
 
     private suspend fun onNewSong(newIndex: Int, state: PlaybackState) {
         saveListen()
+        if (index < 0 && retriedStart) {
+            DebugLog.i("Spotify started playing after the second request")
+            retriedStart = false
+        }
+        byAlbumWorkedLast = byAlbum
         listen = ListenTracker(
             queue[newIndex],
             songsLeft = queue.size - newIndex - 1,
@@ -1201,8 +1265,9 @@ class SkipRunner(
         /** How long a session waits for clean-up before it ends. Less than Stop's own limit in SessionService. */
         const val TIDY_ON_STOP_MS = 2_000L
         const val TIDY_ON_START_MS = 10_000L
-        const val START_RETRY_MS = 8_000L
-        const val START_TIMEOUT_MS = 30_000L
+        /** Spotify usually starts within 2 seconds. */
+        const val START_RETRY_MS = 5_000L
+        const val START_TIMEOUT_MS = 25_000L
         const val LOST_GRACE_MS = 6_000L
         const val LOST_AFTER_SKIP_MS = 3_500L
         /** Two copies of the same recording can differ in length by about this much. */

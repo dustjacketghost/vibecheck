@@ -441,6 +441,20 @@ class SpotifyClient private constructor(
         call("PUT", "/me/player/play", mapOf("device_id" to deviceId), body)
     }
 
+    override suspend fun albumSpot(trackId: String): AlbumSpot? {
+        val json = JSONObject(call("GET", "/tracks/$trackId", mapOf("market" to "from_token")).orEmpty())
+        val album = json.optJSONObject("album")?.str("uri") ?: return null
+        return AlbumSpot(album, json.str("uri") ?: return null)
+    }
+
+    override suspend fun playInAlbum(deviceId: String, spot: AlbumSpot) {
+        val body = JSONObject()
+            .put("context_uri", spot.albumUri)
+            .put("offset", JSONObject().put("uri", spot.trackUri))
+            .put("position_ms", 0)
+        call("PUT", "/me/player/play", mapOf("device_id" to deviceId), body)
+    }
+
     /** Carries on playing whatever is paused on [deviceId]. */
     override suspend fun resume(deviceId: String) {
         call("PUT", "/me/player/play", mapOf("device_id" to deviceId))

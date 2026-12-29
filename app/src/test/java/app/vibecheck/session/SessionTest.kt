@@ -48,6 +48,7 @@ class SessionTest {
 
     @AfterTest fun tearDown() {
         Session.runner = null
+        byAlbumWorkedLast = false
         // The clean-up queue is shared by every test. If a test fails partway, its clean-up has to
         // finish while there's still a main thread, or the queue stays stuck and the rest fail too.
         runBlocking(main) { TidyQueue.waitUntilDone(10_000) }
@@ -822,10 +823,103 @@ class SessionTest {
         spotify.ignorePlays = 1
         runner.send(Command.SkipNow)
         eventually("the first request to be ignored") { spotify.calls.count { it == "playTracks" } == 2 }
-        delay(5_000)
+        delay(4_000)
         assertTrue(Session.ui.value.starting, "the stranger isn't shown as song b")
         playing("b"); cleanUpDone()
         assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
+        stop(runner, result)
+    }
+
+    // ---------- Spotify says yes to a list of songs and plays nothing ----------
+
+    private fun asked(way: String) = spotify.calls.count { it == way }
+
+    @Test fun whenListsAreIgnoredSongsAreAskedForOneByOneOnTheirAlbums() = runBlocking {
+        spotify.ignoresLists = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"))
+        spotify.playlists["keep"] = mutableListOf()
+        val (runner, result) = start(keepersList)
+        playing("a")
+        assertEquals(1, asked("playTracks"))
+        runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("c"), song("d")), songs("src"))
+        assertEquals(listOf(song("b")), songs("keep"))
+        runner.send(Command.Undo)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b"), song("c"), song("d")), songs("src"))
+        assertTrue(songs("keep").isEmpty())
+        assertEquals(0, asked("next"), "next would play the rest of the album")
+        assertEquals(1, asked("playTracks"), "a list isn't tried again")
+        stop(runner, result)
+
+        // The next session doesn't wait for a list to be ignored first.
+        val (again, ended) = start(keepersList)
+        playing("b")
+        assertEquals(1, asked("playTracks"))
+        stop(again, ended)
+    }
+
+    @Test fun aSongThatEndsOnItsAlbumIsFollowedByTheNextOneOfThePlaylist() = runBlocking {
+        spotify.ignoresLists = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = startHandsOn(Playlist.LikedSongs)
+        playing("a")
+        spotify.songEnds()
+        playing("b"); cleanUpDone()
+        assertTrue(Session.ui.value.lastUndecided)
+        assertEquals(listOf(song("a"), song("b")), songs("src"), "nothing was decided, so nothing was taken out")
+        stop(runner, result)
+    }
+
+    @Test fun otherMusicDoesntCountAsTheEndOfASongOnItsAlbum() = runBlocking {
+        spotify.ignoresLists = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        val before = asked("playInAlbum")
+        spotify.someoneElsePlays(song("zz"))
+        eventually("a song to be asked for again", timeoutMs = 40_000) { asked("playInAlbum") > before }
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun anotherCopyOnTheAlbumIsKnownAsTheSongOfThePlaylist() = runBlocking {
+        spotify.ignoresLists = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.swaps[song("a")] = Track("zz", song("zz"), "Other title", "Someone else", 90_000)
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("b")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun whenAlbumsAreIgnoredAListIsTriedAgain() = runBlocking {
+        byAlbumWorkedLast = true
+        spotify.ignoresAlbums = true
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b")
+        assertEquals(1, asked("next"), "the rest of the list is with Spotify")
+        assertFalse(byAlbumWorkedLast)
+        stop(runner, result)
+    }
+
+    @Test fun aSongWhoseAlbumCantBeLookedUpIsAskedForByItself() = runBlocking {
+        byAlbumWorkedLast = true
+        spotify.failNext["albumSpot"] = 1
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a")
+        assertEquals(1, asked("playTracks")); assertEquals(0, asked("playInAlbum"))
+        runner.send(Command.SkipNow)
+        playing("b")
+        assertEquals(1, asked("playInAlbum"))
         stop(runner, result)
     }
 
