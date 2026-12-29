@@ -103,7 +103,7 @@ internal fun SettingsScreen(vm: MainViewModel, listening: Boolean, onBack: () ->
                 SettingsCard {
                     ColorPicker(vm)
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    SwitchRow("Show button labels", "The words under Skip, Undo, Pause and Keep.", vm.showButtonLabels, vm::updateShowButtonLabels)
+                    SwitchRow("Show button labels", "The words under Skip, Undo, Pause and Keep, and next to Stop.", vm.showButtonLabels, vm::updateShowButtonLabels)
                 }
             }
             SettingsTab.APP -> AppTab(vm, listening, onShowHistory)
