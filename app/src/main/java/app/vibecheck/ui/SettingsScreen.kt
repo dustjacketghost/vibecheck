@@ -276,7 +276,7 @@ internal fun PlaylistThumb(
 private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
     val colors = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
-    val shown = vm.playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    val shown = vm.listenChoices.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
     val current = vm.defaultPlaylist
     // This is where playlists are picked, so a list more than a few minutes old is refreshed in the background.
     LaunchedEffect(Unit) { vm.refreshPlaylistsIfOlderThan(10 * 60 * 1000L) }
@@ -327,7 +327,7 @@ private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
                 modifier = Modifier.fillMaxWidth().semantics { selected = picked },
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PlaylistThumb()
+                    PlaylistThumb(if (playlist.isLikedSongs) Lucide.Keep else Lucide.Headphones)
                     Column(Modifier.weight(1f)) {
                         Text(
                             playlist.name,
@@ -336,7 +336,7 @@ private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text("${playlist.trackCount} songs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        if (hasCount(playlist)) Text("${playlist.trackCount} songs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     if (picked) Icon(Lucide.Check, contentDescription = "Selected", tint = colors.primary)
                 }
@@ -353,6 +353,9 @@ private fun PlaylistTab(vm: MainViewModel, listening: Boolean) {
     }
 }
 
+/** False while the number of Liked Songs isn't known yet. */
+private fun hasCount(playlist: Playlist) = !playlist.isLikedSongs || playlist.trackCount > 0
+
 /** Play order, clean-up and reload for the default playlist. */
 @Composable
 private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
@@ -364,11 +367,11 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
 
     SettingsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PlaylistThumb()
+            PlaylistThumb(if (playlist.isLikedSongs) Lucide.Keep else Lucide.Headphones)
             Column(Modifier.weight(1f)) {
                 Text("Listen plays", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Text(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${playlist.trackCount} songs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (hasCount(playlist)) Text("${playlist.trackCount} songs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -402,7 +405,14 @@ private fun PlaylistOptions(vm: MainViewModel, playlist: Playlist) {
             )
         }
 
-        SwitchRow(
+        if (playlist.isLikedSongs) {
+            SwitchRow(
+                "Unlike skipped songs",
+                "Undo likes a song again, but it moves to the top as newly added.",
+                vm.unlikeSkipped,
+                vm::updateUnlikeSkipped,
+            )
+        } else SwitchRow(
             "Clean up as I go",
             if (editable) {
                 "Skipped songs are removed from this playlist. Kept songs move to the playlist you pick, or to Liked Songs. Undo puts a song back."

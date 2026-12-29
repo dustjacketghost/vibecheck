@@ -41,6 +41,18 @@ class ListenPlanTest {
         assertEquals(Playlist.LikedSongs, ready(plan("mine", keepersId = Playlist.LIKED_SONGS_ID)).keepers)
     }
 
+    @Test fun likedSongsHasItsOwnSwitch() {
+        // Clean-up is on, and kept songs even go to Liked Songs. Neither says anything about listening to it.
+        val config = ready(plan(Playlist.LIKED_SONGS_ID, cleanUp = true, keepersId = Playlist.LIKED_SONGS_ID))
+        assertEquals(Playlist.LikedSongs, config.playlist)
+        assertNull(config.keepers)
+        assertEquals(false, config.unlikeSkipped)
+        val on = planListen(all, "me", Playlist.LIKED_SONGS_ID, cleanUp = false, keepersId = null, SortOrder.ARTIST, unlikeSkipped = true)
+        assertEquals(true, ready(on).unlikeSkipped)
+        // The switch is only about Liked Songs.
+        assertEquals(false, ready(planListen(all, "me", "mine", cleanUp = false, keepersId = null, SortOrder.ARTIST, unlikeSkipped = true)).unlikeSkipped)
+    }
+
     @Test fun saysWhyItCantStart() {
         assertEquals(ListenProblem.NO_PLAYLIST_PICKED, problem(plan(null)))
         assertEquals(ListenProblem.NO_PLAYLIST_PICKED, problem(plan("deleted")))

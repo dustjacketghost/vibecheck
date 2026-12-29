@@ -34,6 +34,7 @@ import app.vibecheck.session.TidyQueue
 import app.vibecheck.session.canBeEditedBy
 import app.vibecheck.session.keepersNamed
 import app.vibecheck.session.planListen
+import app.vibecheck.session.quietly
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.SpotifyAuth
@@ -59,6 +60,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var playlists by mutableStateOf<List<Playlist>>(emptyList())
         private set
+    /** Liked Songs, with how many there are. Spotify leaves it out of [playlists]. 0 means the number isn't known yet. */
+    var likedSongs by mutableStateOf(Playlist.LikedSongs)
+        private set
+
+    /** Everything Listen can play: Liked Songs and your playlists. */
+    val listenChoices: List<Playlist>
+        get() = listOf(likedSongs) + playlists
+
     var loading by mutableStateOf(false)
         private set
     var listenSeconds by mutableIntStateOf(prefs.listenSeconds)
@@ -119,6 +128,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 myUserId = it.userId
                 playlists = it.playlists
                 playlistsLoadedAt = it.savedAt
+                likedSongs = Playlist.LikedSongs.copy(trackCount = it.likedCount)
             }
         }
     }
@@ -146,7 +156,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The default playlist, once playlists have loaded. */
     val defaultPlaylist: Playlist?
-        get() = playlists.firstOrNull { it.id == defaultPlaylistId }
+        get() = listenChoices.firstOrNull { it.id == defaultPlaylistId }
 
     fun updateDefaultPlaylist(playlist: Playlist) {
         defaultPlaylistId = playlist.id
@@ -217,15 +227,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 TidyQueue.waitUntilDone(LAST_CLEAN_UP_MS)
                 val count = client.playlistVersion(id)?.total ?: return@launch
                 // Null if you logged out while Spotify was answering.
-                val shown = playlists.firstOrNull { it.id == id } ?: return@launch
+                val shown = listenChoices.firstOrNull { it.id == id } ?: return@launch
                 if (shown.trackCount == count) return@launch
                 DebugLog.i("The Listen playlist now holds $count songs (was ${shown.trackCount})")
+                if (shown.isLikedSongs) likedSongs = shown.copy(trackCount = count)
                 val updated = playlists.map { if (it.id == id) it.copy(trackCount = count) else it }
                 playlists = updated
                 val owner = myUserId ?: return@launch
                 // Only this one number is new, so the list as a whole keeps its age.
                 val loadedAt = playlistsLoadedAt
-                withContext(Dispatchers.IO) { savedPlaylists.save(owner, updated, loadedAt) }
+                val liked = likedSongs.trackCount
+                withContext(Dispatchers.IO) { savedPlaylists.save(owner, updated, loadedAt, liked) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -256,6 +268,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cleanUp = on
         prefs.cleanUp = on
         DebugLog.i("Clean-up turned ${if (on) "on" else "off"} in Settings")
+    }
+
+    /** Whether songs skipped while listening to Liked Songs are unliked. */
+    var unlikeSkipped by mutableStateOf(prefs.unlikeSkipped)
+        private set
+
+    fun updateUnlikeSkipped(on: Boolean) {
+        unlikeSkipped = on
+        prefs.unlikeSkipped = on
+        DebugLog.i("Unliking skipped songs turned ${if (on) "on" else "off"} in Settings")
     }
 
     private var keepersId by mutableStateOf(prefs.keepersId)
@@ -313,7 +335,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** What the Listen button starts, or a reason it can't start yet. */
     fun listenConfig(): Result<SessionConfig> {
         if (defaultPlaylist == null && loading) return Result.failure(IllegalStateException("Still loading your playlists…"))
-        val plan = planListen(playlists, myUserId, defaultPlaylistId, cleanUp, keepersId, sortOrder, reloadSongs)
+        val plan = planListen(playlists, myUserId, defaultPlaylistId, cleanUp, keepersId, sortOrder, reloadSongs, unlikeSkipped)
         return when (plan) {
             is ListenPlan.Ready -> Result.success(plan.config)
             is ListenPlan.NotYet -> Result.failure(IllegalStateException(plan.problem.message))
@@ -422,6 +444,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         defaultPlaylistId = prefs.defaultPlaylistId
         defaultPlaylistName = prefs.defaultPlaylistName
         cleanUp = prefs.cleanUp
+        unlikeSkipped = prefs.unlikeSkipped
         keepersId = prefs.keepersId
         holdKeep = prefs.holdKeep
         keptInLately = prefs.keptInLately
@@ -454,6 +477,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun forgetPlaylists() {
         playlists = emptyList()
+        likedSongs = Playlist.LikedSongs
         myUserId = null
         playlistsLoadedAt = 0L
         savedPlaylists.clear()
@@ -473,13 +497,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val userId = client.currentUserId()
                 val loaded = client.playlists()
+                // Only a number in the list, so the playlists don't wait on it going well.
+                val liked = quietly { client.playlistVersion(Playlist.LIKED_SONGS_ID) }?.total ?: likedSongs.trackCount
                 // Logged out while Spotify was answering: the list belongs to nobody now.
                 if (!loggedIn) return@launch
                 val now = System.currentTimeMillis()
                 myUserId = userId
                 playlists = loaded
+                likedSongs = Playlist.LikedSongs.copy(trackCount = liked)
                 playlistsLoadedAt = now
-                withContext(Dispatchers.IO) { savedPlaylists.save(userId, loaded, now) }
+                withContext(Dispatchers.IO) { savedPlaylists.save(userId, loaded, now, liked) }
                 CarService.refresh()
             } catch (e: CancellationException) {
                 throw e

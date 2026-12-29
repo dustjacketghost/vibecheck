@@ -61,6 +61,8 @@ data class SessionConfig(
      * Spotify. A kept song is added to [keepers].
      */
     val songs: List<PlaylistEntry>? = null,
+    /** While listening to Liked Songs: whether a skipped song is unliked. A kept one always stays liked. */
+    val unlikeSkipped: Boolean = false,
 )
 
 /** Stands in for a playlist in New music's sessions, History and Stats. It doesn't exist in Spotify. */
