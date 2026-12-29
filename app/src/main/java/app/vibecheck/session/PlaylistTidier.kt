@@ -5,6 +5,7 @@ import app.vibecheck.data.HistoryItem
 import app.vibecheck.data.KeptPlace
 import app.vibecheck.data.inWords
 import app.vibecheck.data.withKeptPlaces
+import app.vibecheck.spotify.LikedList
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
@@ -47,6 +48,10 @@ internal class Decision(
  * that back for Undo, and keeps the copy of the playlist saved on the phone in step. With [songs],
  * there's no playlist to change: kept songs are added to [keepers], and that's all.
  *
+ * When [playlist] is Liked Songs, a kept song always stays liked, and a skipped one is only unliked
+ * with [unlikeSkipped]. Undo likes it again, but Spotify then counts it as newly liked: the date it
+ * was first liked can't be given back.
+ *
  * Changes to a playlist can't be undone in Spotify, so this is the part of VibeCheck with the
  * most care in it: a song is saved to History before it's touched, a kept song only leaves the
  * playlist once it's safely everywhere it should go, and nothing is ever added twice.
@@ -59,11 +64,15 @@ internal class PlaylistTidier(
     private val keepers: Playlist?,
     /** The songs of a session that isn't about a playlist in Spotify. See [SessionConfig.songs]. */
     private val songs: List<PlaylistEntry>? = null,
+    private val unlikeSkipped: Boolean = false,
 ) {
     private val spotify = host.spotify
 
     /** Whether songs are taken out of [playlist]. There has to be one in Spotify for that. */
-    val cleansUp = keepers != null && songs == null
+    val cleansUp = songs == null && if (playlist.isLikedSongs) unlikeSkipped else keepers != null
+
+    /** Whether [d]'s song leaves the playlist. */
+    private fun takesOut(d: Decision) = cleansUp && !(d.kept && playlist.isLikedSongs)
 
     /** Playlist positions (as loaded) of songs VibeCheck has taken out, so Undo can put them back in place. */
     private val removedPositions = sortedSetOf<Int>()
@@ -112,6 +121,8 @@ internal class PlaylistTidier(
     private suspend fun updateSavedSongs(newSnapshot: String?) {
         val base = baseSnapshot
         if (savedSnapshot == null || base == null) return
+        @Suppress("NAME_SHADOWING")
+        val newSnapshot = if (playlist.isLikedSongs) likedVersion() else newSnapshot
         if (newSnapshot == null) {
             savedSnapshot = null
             cache.delete(playlist.id)
@@ -125,6 +136,14 @@ internal class PlaylistTidier(
     }
 
     /**
+     * The version tag Liked Songs has now, if nothing but this session's skips changed it. If something
+     * did, such as an Undo that liked a song again, Spotify's won't match, and the next load finds
+     * out what changed.
+     */
+    private fun likedVersion() =
+        LikedList.versionTag(loadedTotal - removedPositions.size, allEntries.lastOrNull { it.position !in removedPositions })
+
+    /**
      * Saves [d] to History, adds a kept song to its places and, with clean-up on, takes the song
      * out of the playlist. Runs in [TidyQueue].
      */
@@ -136,11 +155,11 @@ internal class PlaylistTidier(
         // clean-up takes it out of the playlist, because then there's nothing to leave out.
         val uri = d.entry.track.uri
         host.heard.add(playlist.id, uri)
-        if (d.places.isEmpty() && !cleansUp) return
+        if (d.places.isEmpty() && !takesOut(d)) return
         try {
-            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return stillToKeep(d).also { d.unfinished = cleansUp } else null
+            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return stillToKeep(d).also { d.unfinished = takesOut(d) } else null
             if (d.undone) return
-            if (cleansUp) {
+            if (takesOut(d)) {
                 removeFromPlaylist(d)
                 // Another copy of the song may still be in the playlist. That one stays left out.
                 if (!stillInPlaylist(uri)) host.heard.remove(playlist.id, uri)
@@ -151,7 +170,7 @@ internal class PlaylistTidier(
             throw e
         } catch (e: Exception) {
             DebugLog.e("Clean-up after song ${d.index + 1} failed", e)
-            d.unfinished = cleansUp && !d.removedFromPlaylist
+            d.unfinished = takesOut(d) && !d.removedFromPlaylist
             // An Undo that came in meanwhile has its own message.
             if (d.undone) return
             stillToKeep(d)
@@ -247,6 +266,16 @@ internal class PlaylistTidier(
      */
     private suspend fun removeFromPlaylist(d: Decision) {
         val uri = d.entry.track.uri
+        if (playlist.isLikedSongs) {
+            // A song can only be liked once, so there are no other copies to look after.
+            spotify.removeFromLibrary(uri)
+            d.removedFromPlaylist = true
+            removedPositions += d.entry.position
+            // Its place says nothing in Liked Songs. It's only noted because that marks the song as taken out.
+            withContext(Dispatchers.IO) { host.history.setRemoved(d.time, 0) }
+            updateSavedSongs(null)
+            return
+        }
         val others = allEntries.filter {
             it.track.uri == uri && it.position != d.entry.position && it.position !in removedPositions
         }
@@ -325,6 +354,15 @@ internal class PlaylistTidier(
         explicit = explicit,
     )
 
+    /** Puts [entry]'s song back in the playlist, where it was. In Liked Songs it becomes the newest one instead. */
+    private suspend fun returnSong(entry: PlaylistEntry): String? {
+        if (playlist.isLikedSongs) {
+            spotify.saveToLibrary(entry.track.uri)
+            return null
+        }
+        return spotify.addToPlaylist(playlist.id, entry.track.uri, entry.position - removedPositions.count { it < entry.position })
+    }
+
     /** Puts a song this session took out back where it was, when it's asked for in History. True if it did. Runs in [TidyQueue]. */
     suspend fun putBack(command: Command.PutBack): Boolean {
         val item = command.item
@@ -343,8 +381,7 @@ internal class PlaylistTidier(
                 command.done.complete(false)
                 return false
             }
-            val position = entry.position - removedPositions.count { it < entry.position }
-            val snapshot = spotify.addToPlaylist(playlist.id, entry.track.uri, position)
+            val snapshot = returnSong(entry)
             removedPositions -= entry.position
             updateSavedSongs(snapshot)
             command.done.complete(true)
@@ -373,8 +410,7 @@ internal class PlaylistTidier(
         try {
             // It may already be back in the playlist, through Put back in History.
             if (d.removedFromPlaylist && d.entry.position in removedPositions) {
-                val position = d.entry.position - removedPositions.count { it < d.entry.position }
-                val snapshot = spotify.addToPlaylist(playlist.id, uri, position)
+                val snapshot = returnSong(d.entry)
                 d.removedFromPlaylist = false
                 removedPositions -= d.entry.position
                 updateSavedSongs(snapshot)

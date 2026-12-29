@@ -217,7 +217,7 @@ class HistoryPage internal constructor(
         historyChange(item, "Couldn't put the song back") {
             // A session that took the song out puts it back itself, and keeps its saved copy right.
             if (!Session.putBack(item)) {
-                try {
+                if (item.sourceId == Playlist.LIKED_SONGS_ID) client.saveToLibrary(item.trackUri) else try {
                     client.addToPlaylist(item.sourceId, item.trackUri, item.position)
                 } catch (e: SpotifyException) {
                     // The playlist may be shorter now than when the song was taken out. Add it at the end.

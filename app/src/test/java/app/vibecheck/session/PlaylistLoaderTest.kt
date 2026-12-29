@@ -152,6 +152,42 @@ class PlaylistLoaderTest {
         assertEquals(song("other"), saved()!!.entries[5].track.uri)
     }
 
+    // ---------- Liked Songs ----------
+
+    /** Loads Liked Songs again after [change] and checks the result. Returns how many requests that took. */
+    private suspend fun likedAfter(size: Int, change: suspend (MutableSet<String>) -> Unit): Int {
+        spotify.library.clear()
+        spotify.library += songsNumbered(1..size)
+        host.songs.delete(Playlist.LIKED_SONGS_ID)
+        loader.load(Playlist.LikedSongs)
+        change(spotify.library)
+        spotify.calls.clear()
+        val again = loader.load(Playlist.LikedSongs)
+        assertEquals(spotify.library.toList(), again.entries.map { it.track.uri })
+        assertEquals(spotify.library.indices.toList(), again.entries.map { it.position })
+        return spotify.calls.count { it == "likedPage" }
+    }
+
+    @Test fun unchangedLikedSongsTakeOneRequest() = runBlocking {
+        assertEquals(1, likedAfter(1234) {})
+    }
+
+    @Test fun newLikesAndUnlikesAreFollowedWithoutLoadingEverything() = runBlocking {
+        val added = likedAfter(5000) { songs -> songs += songsNumbered(9001..9010) }
+        assertTrue(added <= 10, "took $added requests, and loading everything takes 101")
+        val both = likedAfter(5000) { songs -> songs -= song("s1234"); songs += song("new") }
+        assertTrue(both <= 40, "took $both requests")
+        likedAfter(5000) { songs -> songs -= song("s5000") }
+        likedAfter(120) { songs -> songs -= song("s7"); songs += song("new") }
+        Unit
+    }
+
+    @Test fun aSongLikedAgainIsTheNewestOne() = runBlocking {
+        likedAfter(400) { spotify.removeFromLibrary(song("s400")); spotify.saveToLibrary(song("s400")) }
+        likedAfter(400) { spotify.removeFromLibrary(song("s3")); spotify.saveToLibrary(song("s3")) }
+        assertEquals(song("s3"), loader.load(Playlist.LikedSongs).entries.last().track.uri)
+    }
+
     @Test fun contentsKnowWhatAPlaylistHolds() = runBlocking {
         spotify.playlists["p"] = mutableListOf(song("a"), song("b"))
         val contents = PlaylistContents(spotify, loader, list)
