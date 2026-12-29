@@ -119,6 +119,7 @@ class SessionService : Service() {
         stopPressed = false
         mediaCard.session.isActive = true
         val prefs = Prefs(this)
+        prefs.sessionSummary = null
         Session.update {
             SessionUi(running = true, playlist = playlist, listenSeconds = prefs.listenSeconds, handsOn = prefs.handsOn, status = "Connecting to Spotify…")
         }
@@ -187,7 +188,12 @@ class SessionService : Service() {
         DebugLog.i("Session ended: $message")
         Session.runner = null
         endVoice()
-        Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message, recent = emptyList()) }
+        // A session that ended because something went wrong only says what.
+        val summary = if (stopPressed || runner.playedEverySong) runner.summary() else null
+        // Also saved, because Stop can be pressed on the notification or in the car, long before
+        // VibeCheck is opened again.
+        Prefs(this).sessionSummary = summary
+        Session.update { it.copy(running = false, secondsLeft = null, finishedMessage = message, summary = summary, recent = emptyList()) }
         // The song's card and its buttons go away now.
         mediaCard.ended(problem = message.takeUnless { stopPressed })
         if (!TidyQueue.busy) return shutDown()

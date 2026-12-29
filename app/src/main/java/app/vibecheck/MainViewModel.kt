@@ -94,6 +94,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.accent = choice.name
     }
 
+    fun closeSummary() {
+        prefs.sessionSummary = null
+        Session.update { it.copy(summary = null) }
+    }
+
     /** A one-time message for the snackbar. */
     var message by mutableStateOf<String?>(null)
 
@@ -104,6 +109,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var playlistsLoadedAt = 0L
 
     init {
+        // A session may have ended since VibeCheck was last open.
+        prefs.sessionSummary?.let { saved ->
+            Session.update { if (it.running || it.summary != null) it else it.copy(summary = saved) }
+        }
         // The list saved last time shows at once, so Listen doesn't wait for Spotify.
         if (loggedIn) {
             savedPlaylists.load()?.let {
@@ -438,6 +447,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         heardCount = 0
         viewModelScope.launch { heardSongs.clearAll() }
         missing.forget()
+        closeSummary()
         loggedIn = false
         forgetPlaylists()
     }

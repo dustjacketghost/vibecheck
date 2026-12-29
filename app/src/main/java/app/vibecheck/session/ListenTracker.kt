@@ -38,6 +38,12 @@ internal class ListenTracker(
         lastAt = clock
     }
 
+    /** How long the song has really played by now. */
+    fun playedBy(clock: Long): Long {
+        observe(playing, clock)
+        return playedMs
+    }
+
     fun decide(how: Outcome, clock: Long) {
         observe(playing, clock)
         if (decidedMs == null) {
