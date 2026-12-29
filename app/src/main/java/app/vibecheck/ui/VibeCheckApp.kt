@@ -450,15 +450,7 @@ private fun HomeScreen(
                         onClick = { if (listening) onOpenSong() else listen() },
                     ),
             ) {
-                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        if (listening) "Now playing" else "Listen",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                ListenLabel(listening, handsOn = vm.handsOn, voice = voiceIsOn(vm))
             }
             Spacer(Modifier.height(12.dp))
             val newMusic by NewMusic.state.collectAsStateWithLifecycle()
@@ -506,6 +498,34 @@ private fun HomeScreen(
             },
             dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * What the Listen button says, with a hand or a microphone at its end while hands-on mode or voice
+ * commands are on. "Listen" stays in the middle of the button; "Now playing" is too wide for that,
+ * so it sits in the middle of what the icons leave.
+ */
+@Composable
+private fun ListenLabel(listening: Boolean, handsOn: Boolean, voice: Boolean) {
+    val icons = listOf(handsOn, voice).count { it }
+    val iconsWidth = if (icons == 0) 0.dp else 24.dp * icons + 12.dp * (icons - 1)
+    Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!listening) Spacer(Modifier.width(iconsWidth))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lucide.Play, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                if (listening) "Now playing" else "Listen",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+        Row(Modifier.width(iconsWidth), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (handsOn) Icon(Lucide.HandsOn, contentDescription = "Hands-on mode is on", modifier = Modifier.size(24.dp))
+            if (voice) Icon(Lucide.Mic, contentDescription = "Voice commands are on", modifier = Modifier.size(24.dp))
+        }
     }
 }
 

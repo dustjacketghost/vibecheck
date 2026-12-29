@@ -48,8 +48,14 @@ object Lucide {
     val ViewWall: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_wall)
     /** History: switch to the timeline. */
     val ViewTimeline: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_view_timeline)
-    /** Listening page: voice commands are on. */
+    /** Listening page, Listen button and playlist list: voice commands are on. */
     val Mic: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_mic)
+    /** The playlist list: voice commands are off. */
+    val MicOff: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_mic_off)
+    /** Listen button and playlist list: hands-on mode is on. */
+    val HandsOn: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_hands_on)
+    /** The playlist list: hands-on mode is off. */
+    val HandsOnOff: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_hands_on_off)
     /** Listening page: open the menu of other pages. */
     val Menu: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.lc_menu)
     /** The menu's Home row. */

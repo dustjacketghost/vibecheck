@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,9 +28,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedIconToggleButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.vibecheck.MainViewModel
+import app.vibecheck.session.SpeechEngine
 import app.vibecheck.spotify.Playlist
 import coil3.compose.AsyncImage
 import java.time.Instant
@@ -109,7 +114,8 @@ private fun StillToHear(done: Int, total: Int, onStartOver: () -> Unit) {
 /**
  * The list behind a long press on Listen: every playlist, to pick the one Listen plays. The
  * current one comes first, with where its keeps go and how far through it you are, then the ones
- * listened to last. Picking one doesn't start it.
+ * listened to last. Picking one doesn't start it. Beside the title, hands-on mode and voice
+ * commands can be switched, for the song playing now too.
  */
 @Composable
 internal fun ListenToSheet(
@@ -143,7 +149,24 @@ internal fun ListenToSheet(
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.imePadding().padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
-            Text("Listen to…", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Listen to…",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                ModeToggle("Hands-on mode", Lucide.HandsOn, Lucide.HandsOnOff, vm.handsOn, vm::updateHandsOn)
+                ModeToggle(
+                    "Voice commands",
+                    Lucide.Mic,
+                    Lucide.MicOff,
+                    voiceIsOn(vm),
+                    // The list would cover the message that says why it can't be turned on.
+                    rememberVoiceToggle(vm, onRefused = onDismiss),
+                    enabled = SpeechEngine.fitsThisPhone,
+                )
+            }
             if (listening) {
                 Text(
                     "The playlist playing now carries on. What you pick here is for next time.",
@@ -239,6 +262,32 @@ internal fun ListenToSheet(
                 },
             )
         }
+    }
+}
+
+/** A round button beside the title of [ListenToSheet]: filled while the mode is on, crossed out while it's off. */
+@Composable
+private fun ModeToggle(
+    name: String,
+    onIcon: ImageVector,
+    offIcon: ImageVector,
+    on: Boolean,
+    onChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedIconToggleButton(
+        checked = on,
+        onCheckedChange = onChange,
+        enabled = enabled,
+        colors = IconButtonDefaults.outlinedIconToggleButtonColors(
+            contentColor = colors.onSurfaceVariant,
+            checkedContainerColor = colors.primary,
+            checkedContentColor = colors.onPrimary,
+        ),
+        border = BorderStroke(1.5.dp, if (on) colors.primary else colors.outline),
+    ) {
+        Icon(if (on) onIcon else offIcon, contentDescription = name, modifier = Modifier.size(22.dp))
     }
 }
 
