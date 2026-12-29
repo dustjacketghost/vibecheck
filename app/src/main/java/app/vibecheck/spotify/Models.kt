@@ -86,6 +86,12 @@ data class Release(
     val songs: List<Track>,
 )
 
+/**
+ * Where to find a song on its album. [trackUri] is the copy Spotify plays in this account's country,
+ * which can be a different one from the song that was looked up.
+ */
+data class AlbumSpot(val albumUri: String, val trackUri: String)
+
 data class Device(
     val id: String,
     val name: String,

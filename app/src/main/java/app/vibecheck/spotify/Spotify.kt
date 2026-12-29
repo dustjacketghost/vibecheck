@@ -54,6 +54,12 @@ interface Spotify {
     /** Plays these songs in this order. */
     suspend fun playTracks(deviceId: String, trackUris: List<String>)
 
+    /** Which album a song is on, for [playInAlbum]. Null if Spotify doesn't say. */
+    suspend fun albumSpot(trackId: String): AlbumSpot?
+
+    /** Plays an album from one of its songs on. Spotify carries on with the rest of the album after it. */
+    suspend fun playInAlbum(deviceId: String, spot: AlbumSpot)
+
     /** Carries on playing whatever is paused on [deviceId]. */
     suspend fun resume(deviceId: String)
 

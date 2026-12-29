@@ -126,6 +126,10 @@ class SessionService : Service() {
         goForeground()
         acquireWakeLock()
 
+        // Spotify's own updates have changed what it plays when asked, so the debug log says which one this is.
+        val spotify = runCatching { packageManager.getPackageInfo("com.spotify.music", 0).versionName }.getOrNull()
+        DebugLog.i("Spotify app: ${spotify ?: "not found"}, Android Auto: ${if (CarService.inCar) "connected" else "not connected"}")
+
         val runner = SkipRunner(
             host = PhoneSessionHost(this),
             config = config,

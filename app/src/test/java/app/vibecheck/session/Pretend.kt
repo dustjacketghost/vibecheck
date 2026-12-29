@@ -10,6 +10,7 @@ import app.vibecheck.data.PlaylistCache
 import app.vibecheck.data.PlaylistWatch
 import app.vibecheck.data.StatsLog
 import app.vibecheck.data.withKeptPlaces
+import app.vibecheck.spotify.AlbumSpot
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.PlaybackState
 import app.vibecheck.spotify.PlaylistEntry
@@ -62,6 +63,12 @@ class PretendSpotify : Spotify {
     private var interloper: Track? = null
     /** How many of the next play requests Spotify says yes to and then ignores. */
     @Volatile var ignorePlays = 0
+    /** True: says yes to every list of songs and then stops the music, as some versions of its Android app do. */
+    @Volatile var ignoresLists = false
+    /** The same for songs asked for as part of their album. */
+    @Volatile var ignoresAlbums = false
+    /** The album being played, if a song was asked for as part of one. */
+    private var album: String? = null
 
     private val versions = mutableMapOf<String, Int>()
     private var playing: List<String> = emptyList()
@@ -170,9 +177,32 @@ class PretendSpotify : Spotify {
             throw e
         }
         if (ignorePlays > 0) { ignorePlays--; return }
-        playing = trackUris; at = 0; isPlaying = true
+        album = null
         interloper = null
+        if (ignoresLists) { playing = emptyList(); at = -1; isPlaying = false; return }
+        playing = trackUris; at = 0; isPlaying = true
         startedAt = System.nanoTime()
+    }
+
+    /** Every song is the first of an album of its own, with one more song after it. */
+    override suspend fun albumSpot(trackId: String): AlbumSpot? {
+        called("albumSpot")
+        return AlbumSpot("spotify:album:$trackId", (swaps[song(trackId)] ?: track(song(trackId))).uri)
+    }
+
+    override suspend fun playInAlbum(deviceId: String, spot: AlbumSpot) {
+        called("playInAlbum")
+        if (ignoresAlbums) return
+        album = spot.albumUri
+        interloper = null
+        playing = listOf(spot.trackUri, song("after-" + spot.albumUri.substringAfterLast(':'))); at = 0; isPlaying = true
+        startedAt = System.nanoTime()
+    }
+
+    /** Someone picks other music in the Spotify app. */
+    fun someoneElsePlays(uri: String) {
+        album = "spotify:playlist:other"
+        playing = listOf(uri); at = 0; isPlaying = true
     }
 
     override suspend fun resume(deviceId: String) {
@@ -206,7 +236,7 @@ class PretendSpotify : Spotify {
         playbackChecks++
         val uri = playing.getOrNull(at) ?: return null
         val progress = if (realProgress) (System.nanoTime() - startedAt) / 1_000_000 else progressMs
-        return PlaybackState(isPlaying, progress, interloper ?: swaps[uri] ?: track(uri), null)
+        return PlaybackState(isPlaying, progress, interloper ?: swaps[uri] ?: swaps.values.firstOrNull { it.uri == uri } ?: track(uri), album)
     }
 
     /** The song ends by itself and the next one starts, as when a kept song plays through. */
