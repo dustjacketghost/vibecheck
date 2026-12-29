@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -142,7 +144,8 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 Text("Stop", color = colors.onSurfaceVariant)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // As tall as the song count from the start, so nothing moves when the count shows up.
+        Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 ui.playlist?.name.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
@@ -154,7 +157,7 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
             )
             if (ui.total > 0) {
                 val position = if (ui.position > 0) "${ui.position} of ${ui.total}" else "${ui.total} songs"
-                Text("$position · ${ui.keptCount} kept", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                SongCount("$position · ${ui.keptCount} kept") { onOpenPage(Page.HISTORY) }
             }
         }
 
@@ -354,6 +357,25 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 }
             }
         }
+    }
+}
+
+/** How far along the playlist is and how many songs were kept. Tapping it opens History. */
+@Composable
+private fun SongCount(text: String, onOpenHistory: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            // The tap highlight reaches past the text into the page's margin, so the text still lines up with the edge.
+            .offset(x = 8.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = "Open History", role = Role.Button, onClick = onOpenHistory)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Lucide.History, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }
 }
 
