@@ -159,7 +159,11 @@ fun VibeCheckApp(vm: MainViewModel) {
         session.finishedMessage?.let {
             Session.update { s -> s.copy(finishedMessage = null) }
             // History covers the bottom of the screen, so it shows the message itself when it's open.
-            if (showHistory) vm.historyPage.historyNotice = HistoryNotice(it) else snackbar.showSnackbar(it)
+            if (showHistory) {
+                vm.historyPage.historyNotice = HistoryNotice(it)
+            } else if (session.summary == null) {
+                snackbar.showSnackbar(it)
+            }
         }
     }
 
@@ -176,7 +180,7 @@ fun VibeCheckApp(vm: MainViewModel) {
     val ready = vm.clientId != null && vm.loggedIn
     // Nothing on Home says that Listen can be held, so it's said once. Holding Listen takes it away.
     val showHoldTip = ready && !session.running && page == Page.HOME && !showHistory &&
-        vm.defaultPlaylist != null && !vm.holdListenTipDone
+        vm.defaultPlaylist != null && !vm.holdListenTipDone && session.summary == null
     LaunchedEffect(showHoldTip) {
         if (showHoldTip) {
             snackbar.showSnackbar("Hold Listen to choose what it plays.", actionLabel = "Got it", duration = SnackbarDuration.Long)
@@ -222,6 +226,19 @@ fun VibeCheckApp(vm: MainViewModel) {
     }
     if (ready && vm.missing.open) MissingSheet(vm, listening = session.running, onDismiss = { vm.missing.open = false })
     if (ready) AskToFollow(vm)
+    // One page at a time: with History or the missing songs open, it waits until they're closed.
+    session.summary?.let { summary ->
+        if (ready && !session.running && !showHistory && !vm.missing.open) {
+            SummarySheet(
+                summary,
+                onOpenHistory = {
+                    vm.closeSummary()
+                    showHistory = true
+                },
+                onDismiss = vm::closeSummary,
+            )
+        }
+    }
     if (showHistory) HistorySheet(vm, session, onOpenSong = ::showSong, onDismiss = { showHistory = false })
 }
 

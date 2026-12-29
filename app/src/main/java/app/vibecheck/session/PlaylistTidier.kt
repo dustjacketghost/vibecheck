@@ -34,6 +34,10 @@ internal class Decision(
     /** The ids of the playlists (or Liked Songs) this keep added the song to. Not the ones it was in already. */
     var addedTo: List<String> = emptyList()
     var removedFromPlaylist = false
+    /** True if clean-up went wrong, so the song may still be in the playlist. */
+    var unfinished = false
+    /** True once the song has been put back in the playlist from History. */
+    var putBack = false
 }
 
 /**
@@ -59,7 +63,7 @@ internal class PlaylistTidier(
     private val spotify = host.spotify
 
     /** Whether songs are taken out of [playlist]. There has to be one in Spotify for that. */
-    private val cleansUp = keepers != null && songs == null
+    val cleansUp = keepers != null && songs == null
 
     /** Playlist positions (as loaded) of songs VibeCheck has taken out, so Undo can put them back in place. */
     private val removedPositions = sortedSetOf<Int>()
@@ -134,7 +138,7 @@ internal class PlaylistTidier(
         host.heard.add(playlist.id, uri)
         if (d.places.isEmpty() && !cleansUp) return
         try {
-            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return stillToKeep(d) else null
+            val note = if (d.kept && d.places.isNotEmpty()) addToPlaces(d) ?: return stillToKeep(d).also { d.unfinished = cleansUp } else null
             if (d.undone) return
             if (cleansUp) {
                 removeFromPlaylist(d)
@@ -147,6 +151,7 @@ internal class PlaylistTidier(
             throw e
         } catch (e: Exception) {
             DebugLog.e("Clean-up after song ${d.index + 1} failed", e)
+            d.unfinished = cleansUp && !d.removedFromPlaylist
             // An Undo that came in meanwhile has its own message.
             if (d.undone) return
             stillToKeep(d)
@@ -320,8 +325,8 @@ internal class PlaylistTidier(
         explicit = explicit,
     )
 
-    /** Puts a song this session took out back where it was, when it's asked for in History. Runs in [TidyQueue]. */
-    suspend fun putBack(command: Command.PutBack) {
+    /** Puts a song this session took out back where it was, when it's asked for in History. True if it did. Runs in [TidyQueue]. */
+    suspend fun putBack(command: Command.PutBack): Boolean {
         val item = command.item
         try {
             val entry = if (item.sourceId == playlist.id) {
@@ -336,13 +341,14 @@ internal class PlaylistTidier(
                     savedSnapshot = null
                 }
                 command.done.complete(false)
-                return
+                return false
             }
             val position = entry.position - removedPositions.count { it < entry.position }
             val snapshot = spotify.addToPlaylist(playlist.id, entry.track.uri, position)
             removedPositions -= entry.position
             updateSavedSongs(snapshot)
             command.done.complete(true)
+            return true
         } catch (e: Exception) {
             // History shows what went wrong. The session carries on.
             val problem = if (e is CancellationException) {
@@ -352,6 +358,7 @@ internal class PlaylistTidier(
             }
             command.done.completeExceptionally(problem)
             if (e is CancellationException || e is NotLoggedInException) throw e
+            return false
         }
     }
 

@@ -1,6 +1,7 @@
 package app.vibecheck.session
 
 import app.vibecheck.data.HistoryItem
+import app.vibecheck.data.SessionSummary
 import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.Track
@@ -105,6 +106,8 @@ data class SessionUi(
     val recent: List<RecentChoice> = emptyList(),
     /** Shown once on the home screen after a session ends. */
     val finishedMessage: String? = null,
+    /** Shown over Home after Stop or the last song, until it's closed. */
+    val summary: SessionSummary? = null,
 )
 
 /** One of the last few keeps or skips of a session. [time] names it when it's taken back. */

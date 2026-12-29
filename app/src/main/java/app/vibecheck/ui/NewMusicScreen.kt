@@ -202,7 +202,7 @@ private fun dayName(date: String): String {
 }
 
 @Composable
-private fun BigButton(label: String, icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun BigButton(label: String, icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val accent = LocalAccent.current
     Surface(
         onClick = onClick,

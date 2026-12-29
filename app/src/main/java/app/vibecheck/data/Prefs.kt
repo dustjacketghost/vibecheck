@@ -64,6 +64,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("hands_on", false)
         set(value) = sp.edit { putBoolean("hands_on", value) }
 
+    /** The summary of a session that has ended, until it's been closed. See [SessionSummary]. */
+    var sessionSummary: SessionSummary?
+        get() = sp.getString("session_summary", null)?.let(SessionSummary::fromJson)
+        set(value) = sp.edit { if (value == null) remove("session_summary") else putString("session_summary", value.toJson()) }
+
     /** An Accent name: the app's color choice. */
     var accent: String?
         get() = sp.getString("accent", null)

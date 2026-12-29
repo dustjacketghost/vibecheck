@@ -1061,4 +1061,84 @@ class SessionTest {
         val (_, result) = startNewMusic("a")
         assertEquals("There's no new music left to go through.", result.await())
     }
+
+    // ---------- The summary at the end ----------
+
+    /** Heard, kept, skipped, undecided, unfinished and still to hear. */
+    private fun SkipRunner.counts() = summary()!!.run { listOf(heard, kept, skipped, undecided, unfinished, stillToHear) }
+
+    @Test fun theSummaryCountsWhatHappenedToEachSong() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"), song("e"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        assertNull(runner.summary(), "nothing has played yet")
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); runner.send(Command.SkipNow)
+        playing("c"); runner.send(Command.SkipNow)
+        playing("d"); cleanUpDone()
+        stop(runner, result)
+        assertEquals(listOf(4, 1, 2, 1, 0, 2), runner.counts(), "d was playing at Stop, and e never played")
+        val summary = runner.summary()!!
+        assertEquals("Source", summary.playlistName)
+        assertTrue(summary.cleanUp)
+        assertEquals(host.stats.turns.sumOf { it.playedMs ?: 0L }, summary.listenedMs)
+        assertFalse(runner.playedEverySong)
+    }
+
+    @Test fun choicesTakenBackArentInTheSummary() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"), song("d"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        runner.send(Command.UndoOne(timeOf("a")))
+        eventually("the skip to be taken back") { runner.counts() == listOf(3, 1, 0, 2, 0, 3) }
+        runner.send(Command.Undo)
+        playing("b"); cleanUpDone()
+        // Heard again and kept again, it still counts once.
+        runner.send(Command.Keep)
+        playing("c"); cleanUpDone()
+        stop(runner, result)
+        assertEquals(listOf(3, 1, 0, 2, 0, 3), runner.counts())
+        assertFalse(runner.summary()!!.cleanUp)
+    }
+
+    @Test fun changesMadeInHistoryAreInTheSummary() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.SkipNow)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(3, 0, 2, 1, 0, 1), runner.counts())
+        // Kept after all.
+        runner.send(Command.HistoryKept(timeOf("a"), kept = true, addedTo = listOf(Playlist.LIKED_SONGS_ID)))
+        // Put back in the playlist, so it hasn't been removed and plays again next time.
+        assertTrue(Session.putBack(host.history.items.getValue(timeOf("b"))))
+        eventually("both to be counted") { runner.counts() == listOf(3, 1, 0, 2, 0, 2) }
+        stop(runner, result)
+    }
+
+    @Test fun aSongSpotifyWouldntRemoveIsntCountedAsRemoved() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        spotify.locked += "src"
+        runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        spotify.locked -= "src"
+        runner.send(Command.SkipNow)
+        playing("c"); cleanUpDone()
+        stop(runner, result)
+        assertEquals(listOf(3, 0, 1, 1, 1, 1), runner.counts())
+        assertEquals(listOf(song("a"), song("c")), songs("src"))
+    }
+
+    @Test fun theLastSongEndsWithASummaryToo() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a"); runner.send(Command.Keep)
+        playing("b"); runner.send(Command.SkipNow)
+        assertEquals("That's every song. You kept 1.", result.await())
+        assertTrue(runner.playedEverySong)
+        assertEquals(listOf(2, 1, 1, 0, 0, 0), runner.counts())
+    }
 }

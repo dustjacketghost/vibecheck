@@ -2,6 +2,7 @@ package app.vibecheck.session
 
 import app.vibecheck.data.DebugLog
 import app.vibecheck.data.Outcome
+import app.vibecheck.data.SessionSummary
 import app.vibecheck.spotify.Device
 import app.vibecheck.spotify.NotLoggedInException
 import app.vibecheck.spotify.PlaybackState
@@ -72,6 +73,11 @@ class SkipRunner(
     /** The last few keeps and skips that haven't been taken back, oldest first, for Undo's list. */
     private val recent = ArrayDeque<Decision>()
     private val decided = mutableSetOf<Int>()
+    /** Every keep and skip of the session, and the places in [queue] of the songs that played, for [summary]. */
+    private val decisions = ArrayList<Decision>()
+    private val heard = mutableSetOf<Int>()
+    /** How long the songs before this one played. */
+    private var listenedMs = 0L
     /** Songs that gave way to the next one without being kept or skipped. */
     private val leftUndecided = mutableSetOf<Int>()
 
@@ -140,6 +146,10 @@ class SkipRunner(
     var startedPlayback = false
         private set
 
+    /** True once the session has got to the end of its songs. */
+    var playedEverySong = false
+        private set
+
     /** False if the session has already ended. */
     fun send(command: Command): Boolean = commands.trySend(command).isSuccess
 
@@ -148,6 +158,30 @@ class SkipRunner(
         val message = playThrough()
         TidyQueue.waitUntilDone(TIDY_ON_STOP_MS)
         return message
+    }
+
+    /** What the session has come to so far. Null if no song has played. */
+    fun summary(): SessionSummary? {
+        if (heard.isEmpty()) return null
+        val made = decisions.filter { !it.undone && (it.kept || !it.putBack) }
+        // Another copy of a song that's been kept or skipped is left out next time too.
+        val done = made.mapTo(HashSet()) { it.entry.track.uri }
+        return SessionSummary(
+            playlistName = playlist.name,
+            heard = heard.size,
+            kept = made.count { it.kept },
+            skipped = made.count { !it.kept && !it.unfinished },
+            undecided = (heard.size - made.size).coerceAtLeast(0),
+            unfinished = made.count { it.unfinished },
+            stillToHear = queue.count { it.track.uri !in done },
+            listenedMs = listenedMs + (listen?.playedBy(now()) ?: 0L),
+            cleanUp = tidier.cleansUp,
+        )
+    }
+
+    private fun everySong(): String {
+        playedEverySong = true
+        return "That's every song. You kept ${Session.ui.value.keptCount}."
     }
 
     private suspend fun playThrough(): String {
@@ -233,6 +267,7 @@ class SkipRunner(
         val l = listen ?: return
         listen = null
         val row = l.toListen(now(), sessionId, playlist)
+        listenedMs += row.playedMs ?: 0L
         l.savedId = withContext(Dispatchers.IO) { host.stats.add(row, l.artistIds) }
     }
 
@@ -357,7 +392,9 @@ class SkipRunner(
         }
         if (command is Command.PutBack) {
             // Waits its turn, so a removal that's still going on is finished first.
-            TidyQueue.add { tidier.putBack(command) }
+            TidyQueue.add {
+                if (tidier.putBack(command)) decisions.firstOrNull { it.time == command.item.time }?.putBack = true
+            }
             return null
         }
         if (command is Command.HistoryKept) {
@@ -557,7 +594,7 @@ class SkipRunner(
         if (!kept) decide(entry, kept = false)
         Session.update { it.copy(secondsLeft = null) }
         val next = index + 1
-        if (next >= queue.size) return "That's every song. You kept ${Session.ui.value.keptCount}."
+        if (next >= queue.size) return everySong()
         if (next >= batchEnd) {
             playFrom(next)
         } else {
@@ -597,6 +634,7 @@ class SkipRunner(
             picked = picked != null,
         )
         lastDecision = d
+        decisions += d
         recent.addLast(d)
         if (recent.size > RECENT_CHOICES) recent.removeFirst()
         Session.update {
@@ -618,7 +656,7 @@ class SkipRunner(
         if (command.time < sessionId) return
         val change = if (command.kept) 1 else -1
         Session.update { it.copy(keptCount = (it.keptCount + change).coerceAtLeast(0)) }
-        val d = recent.firstOrNull { it.time == command.time } ?: return
+        val d = decisions.firstOrNull { it.time == command.time } ?: return
         d.kept = command.kept
         d.addedTo = command.addedTo
         Session.update {
@@ -932,14 +970,14 @@ class SkipRunner(
                 val target = if (skipRequestedAt != 0L || index in decided || ended) index + 1 else index
                 DebugLog.e("Spotify is playing ${other.uri} (context ${state?.contextUri ?: "none"}), not a song from this session; going back to song ${target + 1}" +
                     (queue.getOrNull(target)?.track?.let { ", ${it.uri} (${compare(it, other)})" } ?: ""))
-                if (target >= queue.size) return "That's every song. You kept ${Session.ui.value.keptCount}."
+                if (target >= queue.size) return everySong()
                 status("Spotify wandered off. Getting back on track…")
                 playFrom(target)
                 return null
             }
             DebugLog.e("Ending: Spotify reports ${other?.uri ?: "no song"} (context ${state?.contextUri ?: "none"})")
             return when {
-                index == queue.size - 1 -> "That's every song. You kept ${Session.ui.value.keptCount}."
+                index == queue.size - 1 -> everySong()
                 state == null || state.track == null -> "Spotify stopped playing, so VibeCheck stopped too."
                 else -> "Spotify started playing something else, so VibeCheck stopped."
             }
@@ -955,7 +993,7 @@ class SkipRunner(
                 playFrom(batchEnd)
                 return null
             }
-            return "That's every song. You kept ${Session.ui.value.keptCount}."
+            return everySong()
         }
 
         if (playing != index) {
@@ -1024,6 +1062,7 @@ class SkipRunner(
         )
         val undecided = newIndex > index && leaveUndecided()
         index = newIndex
+        heard += newIndex
         recoveredThisSong = false
         kept = false
         skipRequestedAt = 0L
