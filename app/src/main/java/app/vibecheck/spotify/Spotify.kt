@@ -12,12 +12,13 @@ interface Spotify {
 
     /**
      * The items of a playlist from [offset], at most [limit] (100 is the most Spotify gives).
+     * Also works for Liked Songs, with the oldest one first. See [LikedList].
      */
     suspend fun playlistPage(playlistId: String, offset: Int, limit: Int = 100): PlaylistPage
 
     /**
      * The playlist's current version tag, which changes whenever the playlist does, and its size,
-     * in one request. Null if Spotify sent no version tag.
+     * in one request. Null if Spotify sent no version tag. Also works for Liked Songs.
      */
     suspend fun playlistVersion(playlistId: String): PlaylistVersion?
 

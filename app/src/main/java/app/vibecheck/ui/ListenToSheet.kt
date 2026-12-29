@@ -67,8 +67,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** What happens to songs kept or skipped in a playlist, in a few words. */
-private fun cleanUpNote(vm: MainViewModel, playlist: Playlist): String = when {
+/** What happens to songs kept or skipped in a playlist, in a few words. Null if there's nothing to say. */
+private fun cleanUpNote(vm: MainViewModel, playlist: Playlist): String? = when {
+    playlist.isLikedSongs -> if (vm.unlikeSkipped) "skips are unliked" else null
     !vm.cleanUp || !vm.canEdit(playlist) -> "clean-up off"
     else -> vm.keepersFor(playlist)?.let { "keeps go to ${it.name}" } ?: "pick where keeps go"
 }
@@ -113,8 +114,8 @@ private fun StillToHear(done: Int, total: Int, onStartOver: () -> Unit) {
 
 /**
  * The list behind a long press on Listen: every playlist, to pick the one Listen plays. The
- * current one comes first, with where its keeps go and how far through it you are, then the ones
- * listened to last. Picking one doesn't start it. Beside the title, hands-on mode and voice
+ * current one comes first, with where its keeps go and how far through it you are, then Liked
+ * Songs, then the ones listened to last. Picking one doesn't start it. Beside the title, hands-on mode and voice
  * commands can be switched, for the song playing now too.
  */
 @Composable
@@ -127,10 +128,12 @@ internal fun ListenToSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
-    val playlists = remember(vm.playlists, vm.lastHeard) {
+    val playlists = remember(vm.playlists, vm.likedSongs, vm.lastHeard) {
         // Sorting keeps the order of playlists that tie, so the rest stay as Spotify lists them.
-        vm.playlists.sortedWith(
-            compareByDescending<Playlist> { it.id == vm.defaultPlaylistId }.thenByDescending { vm.lastHeard[it.id] ?: 0L }
+        vm.listenChoices.sortedWith(
+            compareByDescending<Playlist> { it.id == vm.defaultPlaylistId }
+                .thenByDescending { it.isLikedSongs }
+                .thenByDescending { vm.lastHeard[it.id] ?: 0L }
         )
     }
     val shown = playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
@@ -191,12 +194,13 @@ internal fun ListenToSheet(
                     SheetRow(
                         title = playlist.name,
                         detail = listOfNotNull(
-                            songCount(playlist.trackCount),
+                            // Not known yet, right after an update to the version that has Liked Songs here.
+                            songCount(playlist.trackCount).takeUnless { playlist.isLikedSongs && playlist.trackCount == 0 },
                             when {
                                 // Whether Listen will change the playlist, so it's clear before starting.
-                                current -> cleanUpNote(vm, playlist)
+                                current && cleanUpNote(vm, playlist) != null -> cleanUpNote(vm, playlist)
                                 // Clean-up is on, but not for this one.
-                                vm.cleanUp && !vm.canEdit(playlist) -> "clean-up off"
+                                vm.cleanUp && !playlist.isLikedSongs && !vm.canEdit(playlist) -> "clean-up off"
                                 else -> vm.lastHeard[playlist.id]?.let { "played " + playedWhen(it) }
                             },
                             when {
@@ -213,7 +217,8 @@ internal fun ListenToSheet(
                         start = { PlaylistCover(playlist) },
                         end = {
                             if (current) Icon(Lucide.Check, contentDescription = null, tint = colors.primary)
-                            IconToggleButton(checked = watched, onCheckedChange = { toggleBell(playlist) }) {
+                            // Liked Songs isn't watched for missing songs.
+                            if (!playlist.isLikedSongs) IconToggleButton(checked = watched, onCheckedChange = { toggleBell(playlist) }) {
                                 Icon(
                                     if (watched) Lucide.Bell else Lucide.BellOff,
                                     contentDescription = "Tell me when songs go missing from ${playlist.name}",
@@ -227,7 +232,7 @@ internal fun ListenToSheet(
                         StillToHear(done = vm.heardCount, total = playlist.trackCount, onStartOver = onStartOver)
                     }
                 }
-                if (shown.isEmpty()) {
+                if (shown.isEmpty() || vm.playlists.isEmpty()) {
                     item {
                         Text(
                             when {
@@ -248,7 +253,7 @@ internal fun ListenToSheet(
                 detail = vm.defaultPlaylist?.let { playlist ->
                     val note = cleanUpNote(vm, playlist)
                     // It also goes for the next playlist picked, so the list says so too.
-                    if (vm.cleanUp && vm.canEdit(playlist)) "Clean-up on · $note" else note.replaceFirstChar { it.uppercase() }
+                    if (vm.cleanUp && vm.canEdit(playlist)) "Clean-up on · $note" else note?.replaceFirstChar { it.uppercase() } ?: "Play order"
                 } ?: "Play order and clean-up",
                 onClick = onOpenSettings,
                 modifier = Modifier.padding(top = 8.dp),

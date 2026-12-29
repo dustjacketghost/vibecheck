@@ -150,6 +150,7 @@ class SpotifyClient private constructor(
      * Spotify for only the details VibeCheck uses, which makes a long playlist load much faster.
      */
     override suspend fun playlistPage(playlistId: String, offset: Int, limit: Int): PlaylistPage {
+        if (playlistId == Playlist.LIKED_SONGS_ID) return liked.page(offset, limit)
         val query = mutableMapOf("limit" to limit.toString(), "offset" to offset.toString(), "additional_types" to "track")
         if (!skipItemFields) query["fields"] = ITEM_FIELDS
         val text = call("GET", "/playlists/$playlistId/items", query).orEmpty()
@@ -162,6 +163,13 @@ class SpotifyClient private constructor(
             return playlistPage(playlistId, offset, limit)
         }
         return parsed
+    }
+
+    /** Liked Songs, read as if it were a playlist with the oldest song first. */
+    private val liked = LikedList { offset, limit ->
+        val text = call("GET", "/me/tracks", mapOf("limit" to limit.toString(), "offset" to offset.toString())).orEmpty()
+        withContext(Dispatchers.Default) { parsePage(text, offset) }
+            ?: throw SpotifyException(0, "NO_SONGS", "Spotify sent your Liked Songs without their details. Try again.")
     }
 
     /** Null if the short field list was asked for and every item came back without its song. */
@@ -196,6 +204,7 @@ class SpotifyClient private constructor(
      * in one request. Null if Spotify sent no version tag.
      */
     override suspend fun playlistVersion(playlistId: String): PlaylistVersion? {
+        if (playlistId == Playlist.LIKED_SONGS_ID) return liked.version()
         val json = JSONObject(call("GET", "/playlists/$playlistId", mapOf("fields" to "snapshot_id,items(total)")).orEmpty())
         val snapshot = json.str("snapshot_id") ?: return null
         val items = json.optJSONObject("items")

@@ -103,6 +103,7 @@ class BackupPage internal constructor(
         if (Session.ui.value.running || TidyQueue.busy) return say("Stop listening first, then restore the backup.")
         work("The restore stopped part-way. Restore the backup again to finish it") {
             val cleanUpWas = backup.settings.switches["clean_up"] == true
+            val unlikeWas = backup.settings.switches["unlike_skipped"] == true
             // Album art is loaded from these addresses, so only Spotify-style web addresses go in.
             val history = backup.history.map { item -> item.copy(imageUrl = item.imageUrl?.takeIf { it.startsWith("https://") }) }
             withContext(Dispatchers.IO) {
@@ -113,9 +114,13 @@ class BackupPage internal constructor(
             prefs.restoreSettings(backup.settings)
             DebugLog.i("Backup restored: ${history.size} History songs, ${backup.listens.size} listens, saved by version ${backup.appVersion}")
             onRestored()
+            val staysOff = listOfNotNull(
+                "Clean-up".takeIf { cleanUpWas && !prefs.cleanUp },
+                "Unliking skipped songs".takeIf { unlikeWas && !prefs.unlikeSkipped },
+            )
             say(
                 "Restored %,d songs in History and %,d in Stats.".format(history.size, backup.listens.size) +
-                    if (cleanUpWas && !prefs.cleanUp) " Clean-up stays off until you turn it on in Settings." else ""
+                    staysOff.joinToString("") { " $it stays off until you turn it on in Settings." }
             )
         }
     }

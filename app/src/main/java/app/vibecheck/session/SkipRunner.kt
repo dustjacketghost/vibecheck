@@ -68,7 +68,7 @@ class SkipRunner(
     private val keepers = config.keepers
     private val client = host.spotify
     /** Moves and removes songs for clean-up, and takes that back for Undo. */
-    private val tidier = PlaylistTidier(host, playlist, keepers, config.songs)
+    private val tidier = PlaylistTidier(host, playlist, keepers, config.songs, config.unlikeSkipped)
     private val commands = Channel<Command>(Channel.UNLIMITED)
 
     /** The songs in the order they'll play. */
@@ -213,12 +213,16 @@ class SkipRunner(
                 return "Kept songs can't move to the playlist you're listening to. Pick another place for them in Settings."
             }
             withContext(Dispatchers.IO) { runCatching { host.stats.prepare() } }
-            DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}")
+            DebugLog.i("Session starting: ${playlist.trackCount} songs, sort ${config.sort}, keepers ${keepers?.let { if (it.isLikedSongs) "Liked Songs" else "playlist" } ?: "off"}" +
+                if (playlist.isLikedSongs) ", playing Liked Songs, unlike skipped ${if (config.unlikeSkipped) "on" else "off"}" else "")
             val all = tidier.loadSongs(config.reloadSongs) { status(it) }
             // Songs kept or skipped in an earlier session aren't played again, whatever the order.
             val toHear = tidier.stillToHear(all)
             if (toHear.size < all.size) DebugLog.i("Leaving out ${all.size - toHear.size} songs already kept or skipped")
-            queue = withContext(Dispatchers.Default) { config.sort.sort(toHear) }
+            queue = withContext(Dispatchers.Default) {
+                // Spotify shows Liked Songs with the newest first, and they're loaded the other way around.
+                if (playlist.isLikedSongs && config.sort == SortOrder.PLAYLIST) toHear.sortedByDescending { it.position } else config.sort.sort(toHear)
+            }
             if (queue.isEmpty()) {
                 return if (config.songs != null) {
                     "There's no new music left to go through."

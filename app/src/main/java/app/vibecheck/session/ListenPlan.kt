@@ -45,9 +45,14 @@ fun List<Playlist>.keepersNamed(id: String?): Playlist? = when (id) {
     else -> firstOrNull { it.id == id }
 }
 
+/** The playlist Listen plays, saved under [id]: one of these, or Liked Songs. Null if it's gone. */
+fun List<Playlist>.listenNamed(id: String?): Playlist? =
+    if (id == Playlist.LIKED_SONGS_ID) Playlist.LikedSongs else firstOrNull { it.id == id }
+
 /**
  * Works out what Listen starts from the settings. The app and the car both use this, so Listen
- * does the same thing in both. Clean-up only applies to playlists you can edit.
+ * does the same thing in both. Clean-up only applies to playlists you can edit. Liked Songs has a
+ * switch of its own, [unlikeSkipped], so picking it never starts unliking songs by surprise.
  */
 fun planListen(
     playlists: List<Playlist>,
@@ -57,9 +62,13 @@ fun planListen(
     keepersId: String?,
     sort: SortOrder,
     reloadSongs: Boolean = false,
+    unlikeSkipped: Boolean = false,
 ): ListenPlan {
-    val playlist = playlists.firstOrNull { it.id == playlistId }
+    val playlist = playlists.listenNamed(playlistId)
         ?: return ListenPlan.NotYet(ListenProblem.NO_PLAYLIST_PICKED)
+    if (playlist.isLikedSongs) {
+        return ListenPlan.Ready(SessionConfig(playlist, sort, keepers = null, reloadSongs, unlikeSkipped = unlikeSkipped))
+    }
     if (!cleanUp || !playlist.canBeEditedBy(userId)) {
         return ListenPlan.Ready(SessionConfig(playlist, sort, keepers = null, reloadSongs))
     }
@@ -83,5 +92,6 @@ fun planListenFromSaved(context: Context): ListenPlan {
         cleanUp = prefs.cleanUp,
         keepersId = prefs.keepersId,
         sort = SortOrder.fromName(prefs.sortOrder),
+        unlikeSkipped = prefs.unlikeSkipped,
     )
 }

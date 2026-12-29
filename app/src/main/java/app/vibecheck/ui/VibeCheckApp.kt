@@ -382,7 +382,7 @@ private fun HomeScreen(
     // The widget's Listen button: start the default playlist as soon as playlists have loaded,
     // or show why it can't start (the same as tapping Listen here).
     LaunchedEffect(vm.listenRequested, vm.loading, vm.playlists) {
-        if (vm.listenRequested && !vm.loading && (vm.playlists.isNotEmpty() || vm.message != null)) {
+        if (vm.listenRequested && !vm.loading && (vm.defaultPlaylist != null || vm.playlists.isNotEmpty() || vm.message != null)) {
             vm.listenRequested = false
             if (!Session.ui.value.running) listen()
         }

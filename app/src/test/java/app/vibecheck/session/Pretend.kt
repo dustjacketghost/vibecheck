@@ -12,6 +12,8 @@ import app.vibecheck.data.StatsLog
 import app.vibecheck.data.withKeptPlaces
 import app.vibecheck.spotify.AlbumSpot
 import app.vibecheck.spotify.Device
+import app.vibecheck.spotify.LikedList
+import app.vibecheck.spotify.Playlist
 import app.vibecheck.spotify.PlaybackState
 import app.vibecheck.spotify.PlaylistEntry
 import app.vibecheck.spotify.PlaylistPage
@@ -32,7 +34,19 @@ fun song(name: String) = "spotify:track:$name"
  */
 class PretendSpotify : Spotify {
     val playlists = mutableMapOf<String, MutableList<String>>()
+    /** Liked Songs, the oldest first. */
     val library = mutableSetOf<String>()
+    /** When each song was liked again after having been unliked. The others were liked long ago. */
+    private val likedAgainAt = mutableMapOf<String, String>()
+    private var likes = 0
+    private val liked = LikedList { offset, limit ->
+        called("likedPage")
+        if (limit > LikedList.MOST) throw SpotifyException(400, null, "Invalid limit")
+        val all = library.reversed()
+        val slice = all.drop(offset).take(limit)
+        val entries = slice.mapIndexed { i, uri -> PlaylistEntry(track(uri), offset + i, likedAgainAt[uri] ?: "2026-01-01T00:00:00Z", "Album", "2020") }
+        PlaylistPage(entries, slice.size, all.size)
+    }
 
     /**
      * True: removing a song takes out every copy of it, as Spotify is reported to do.
@@ -108,6 +122,7 @@ class PretendSpotify : Spotify {
     }
 
     override suspend fun playlistPage(playlistId: String, offset: Int, limit: Int): PlaylistPage {
+        if (playlistId == Playlist.LIKED_SONGS_ID) return liked.page(offset, limit)
         called("playlistPage")
         val all = playlists.getValue(playlistId)
         val slice = all.drop(offset).take(limit)
@@ -116,6 +131,7 @@ class PretendSpotify : Spotify {
     }
 
     override suspend fun playlistVersion(playlistId: String): PlaylistVersion? {
+        if (playlistId == Playlist.LIKED_SONGS_ID) return liked.version()
         called("playlistVersion")
         return PlaylistVersion(version(playlistId), playlists.getValue(playlistId).size)
     }
@@ -151,7 +167,7 @@ class PretendSpotify : Spotify {
 
     override suspend fun saveToLibrary(trackUri: String) {
         called("saveToLibrary")
-        library += trackUri
+        if (library.add(trackUri)) likedAgainAt[trackUri] = "2026-06-01T00:00:%02dZ".format(++likes)
     }
 
     override suspend fun removeFromLibrary(trackUri: String) {

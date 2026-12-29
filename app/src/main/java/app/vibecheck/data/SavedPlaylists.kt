@@ -13,8 +13,11 @@ import java.io.File
 class SavedPlaylists(context: Context) {
     private val file = File(context.applicationContext.filesDir, "playlists.json")
 
-    /** [userId] is whose playlists they are, and [savedAt] when they came from Spotify. */
-    class Saved(val userId: String, val playlists: List<Playlist>, val savedAt: Long)
+    /**
+     * [userId] is whose playlists they are, and [savedAt] when they came from Spotify. [likedCount] is
+     * how many Liked Songs there were, or 0 if that isn't known.
+     */
+    class Saved(val userId: String, val playlists: List<Playlist>, val savedAt: Long, val likedCount: Int)
 
     /** The saved list, or null if there's none or it can't be read. Small enough to read at start-up. */
     fun load(): Saved? {
@@ -40,6 +43,7 @@ class SavedPlaylists(context: Context) {
                 },
                 // A list from before version 0.2.38 has no covers, so it counts as old and is refreshed soon.
                 savedAt = if (json.optBoolean("covers")) json.optLong("savedAt") else 0L,
+                likedCount = json.optInt("likedCount"),
             )
         } catch (e: Exception) {
             DebugLog.e("The saved list of playlists couldn't be read; loading it from Spotify", e)
@@ -48,13 +52,14 @@ class SavedPlaylists(context: Context) {
         }
     }
 
-    fun save(userId: String, playlists: List<Playlist>, savedAt: Long) {
+    fun save(userId: String, playlists: List<Playlist>, savedAt: Long, likedCount: Int) {
         try {
             val json = JSONObject()
                 .put("format", FORMAT)
                 .put("userId", userId)
                 .put("savedAt", savedAt)
                 .put("covers", true)
+                .put("likedCount", likedCount)
                 .put("playlists", JSONArray().apply {
                     playlists.forEach { p ->
                         put(

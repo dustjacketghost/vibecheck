@@ -2,6 +2,7 @@ package app.vibecheck.data
 
 import android.content.Context
 import androidx.core.content.edit
+import app.vibecheck.spotify.Playlist
 
 /** Everything VibeCheck remembers. It stays on the phone and is never uploaded anywhere. */
 class Prefs(context: Context) {
@@ -198,6 +199,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("clean_up", false)
         set(value) = sp.edit(commit = true) { putBoolean("clean_up", value) }
 
+    /**
+     * Unlike the songs skipped while listening to Liked Songs. Apart from [cleanUp], and off unless
+     * turned on in Settings. Saved right away too.
+     */
+    var unlikeSkipped: Boolean
+        get() = sp.getBoolean(KEY_UNLIKE, false)
+        set(value) = sp.edit(commit = true) { putBoolean(KEY_UNLIKE, value) }
+
     /** Where kept songs move when [cleanUp] is on: a playlist id, or Liked Songs. Saved right away too. */
     var keepersId: String?
         get() = sp.getString("keepers_id", null)
@@ -205,11 +214,11 @@ class Prefs(context: Context) {
 
     /**
      * The playlists VibeCheck watches for missing songs, by id, and since when (milliseconds since
-     * 1970). Until a bell is tapped, that's just the one Listen plays.
+     * 1970). Until a bell is tapped, that's just the one Listen plays. Liked Songs has no bell.
      */
     var watchedPlaylists: Map<String, Long>
         get() = sp.getStringSet("watched_playlists", null)?.associate { it.substringBefore(' ') to (it.substringAfter(' ').toLongOrNull() ?: 0L) }
-            ?: setOfNotNull(defaultPlaylistId).associateWith { 0L }
+            ?: setOfNotNull(defaultPlaylistId?.takeIf { it != Playlist.LIKED_SONGS_ID }).associateWith { 0L }
         set(value) = sp.edit { putStringSet("watched_playlists", value.mapTo(HashSet()) { (id, since) -> "$id $since" }) }
 
     fun forgetWatchedPlaylists() = sp.edit { remove("watched_playlists") }
@@ -300,17 +309,19 @@ class Prefs(context: Context) {
     /**
      * Puts a backup's settings in place of this phone's. A setting the backup doesn't have goes
      * back to how a new install has it, and anything in the backup that isn't one of the settings
-     * above is ignored. Clean-up is never switched on by a restore: it changes playlists in a way
-     * Spotify can't undo, so it only comes on when it's turned on in Settings.
+     * above is ignored. Clean-up and unliking skipped songs are never switched on by a restore: they
+     * change things in a way Spotify can't undo, so they only come on when turned on in Settings.
      */
     fun restoreSettings(s: BackupSettings) {
         val cleanUpNow = cleanUp
+        val unlikeNow = unlikeSkipped
         sp.edit(commit = true) {
             BACKED_UP_NUMBERS.forEach { k -> s.numbers[k]?.let { putInt(k, it) } ?: remove(k) }
             BACKED_UP_TEXTS.forEach { k -> s.texts[k]?.let { putString(k, it) } ?: remove(k) }
             BACKED_UP_SWITCHES.forEach { k -> s.switches[k]?.let { putBoolean(k, it) } ?: remove(k) }
             BACKED_UP_LISTS.forEach { k -> s.lists[k]?.let { putStringSet(k, it) } ?: remove(k) }
             putBoolean(KEY_CLEAN_UP, cleanUpNow && s.switches[KEY_CLEAN_UP] == true)
+            putBoolean(KEY_UNLIKE, unlikeNow && s.switches[KEY_UNLIKE] == true)
             // Stats came from the backup, so History's songs mustn't be copied into them again.
             putBoolean("stats_copied_history", true)
         }
@@ -356,6 +367,7 @@ class Prefs(context: Context) {
         const val KEY_SORT = "sort_order"
         const val KEY_UPDATE_CHECK = "last_update_check"
         const val KEY_CLEAN_UP = "clean_up"
+        const val KEY_UNLIKE = "unlike_skipped"
 
         val BACKED_UP_NUMBERS = listOf(
             KEY_LISTEN, KEY_START, "extra_seconds", "long_extra_seconds",
@@ -365,7 +377,7 @@ class Prefs(context: Context) {
             KEY_SORT, "accent", "keep_screen_on", "car_buttons", "haptic_strength", "history_view", "stats_tab", "stats_period",
             "default_playlist", "default_playlist_name", "keepers_id", "kept_in_lately",
         )
-        val BACKED_UP_SWITCHES = listOf("hands_on", "show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, "genres_from_musicbrainz")
+        val BACKED_UP_SWITCHES = listOf("hands_on", "show_button_labels", "nudge_before_skip", "hold_keep", "voice_tones", KEY_CLEAN_UP, KEY_UNLIKE, "genres_from_musicbrainz")
         val BACKED_UP_LISTS = listOf("hidden_stats", "watched_playlists")
     }
 }

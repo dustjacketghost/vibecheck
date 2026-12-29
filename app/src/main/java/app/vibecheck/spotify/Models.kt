@@ -21,7 +21,10 @@ data class Playlist(
     /** The playlist's cover, in a small size if there's a choice. Null if Spotify has none, or it isn't known yet. */
     val imageUrl: String? = null,
 ) {
-    /** True for the Liked Songs stand-in, which is saved to with the library calls, not playlist calls. */
+    /**
+     * True for the Liked Songs stand-in. Its songs are read like a playlist's, the oldest first (see
+     * [LikedList]), but they're added and taken out with the library calls, not the playlist calls.
+     */
     val isLikedSongs: Boolean get() = id == LIKED_SONGS_ID
 
     companion object {

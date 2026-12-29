@@ -241,6 +241,121 @@ class SessionTest {
         assertEquals(listOf(song("a"), song("b")), songs("src"))
     }
 
+    // ---------- Listening to Liked Songs ----------
+
+    /** Starts a session on Liked Songs, which holds a, b and c, with c liked last. */
+    private fun CoroutineScope.startLiked(unlike: Boolean, listenMs: Long = 600_000): Pair<SkipRunner, Deferred<String>> {
+        if (spotify.library.isEmpty()) spotify.library += listOf(song("a"), song("b"), song("c"))
+        Session.update { SessionUi(running = true) }
+        val runner = SkipRunner(host, SessionConfig(Playlist.LikedSongs, SortOrder.PLAYLIST, null, unlikeSkipped = unlike), listenMs, 0)
+        Session.runner = runner
+        return runner to async(main) { runner.run() }
+    }
+
+    private fun liked() = spotify.library.toList()
+
+    @Test fun likedSongsPlayNewestFirstAndStayLikedWithTheSwitchOff() = runBlocking {
+        val (runner, result) = startLiked(unlike = false)
+        playing("c"); runner.send(Command.SkipNow)
+        playing("b"); runner.send(Command.Keep)
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        assertFalse("removeFromLibrary" in spotify.calls)
+        assertFalse("saveToLibrary" in spotify.calls)
+        assertTrue(host.history.items.values.none { it.removed })
+        stop(runner, result)
+        // Both are left out next time.
+        val (next, nextResult) = startLiked(unlike = false)
+        playing("a")
+        assertEquals(1, Session.ui.value.total)
+        stop(next, nextResult)
+    }
+
+    @Test fun withTheSwitchOnSkippedSongsAreUnlikedAndKeptOnesStay() = runBlocking {
+        val (runner, result) = startLiked(unlike = true)
+        playing("c"); runner.send(Command.Keep)
+        playing("b"); runner.send(Command.SkipNow)
+        playing("a"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("c")), liked())
+        assertEquals(listOf(song("b")), host.history.items.values.filter { it.removed }.map { it.trackUri })
+        assertEquals(1, runner.summary()!!.kept)
+        assertEquals(1, runner.summary()!!.skipped)
+        stop(runner, result)
+        // The songs saved on the phone were kept in step, so the next session only asks once.
+        spotify.calls.clear()
+        val (next, nextResult) = startLiked(unlike = true)
+        playing("a")
+        assertEquals(1, spotify.calls.count { it == "likedPage" })
+        stop(next, nextResult)
+    }
+
+    @Test fun undoLikesTheSongAgainAsTheNewest() = runBlocking {
+        val (runner, result) = startLiked(unlike = true)
+        playing("c"); runner.send(Command.Keep)
+        playing("b"); runner.send(Command.SkipNow)
+        playing("a"); cleanUpDone()
+        runner.send(Command.Undo)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("c"), song("b")), liked())
+        assertEquals(listOf(song("c")), host.history.items.values.map { it.trackUri })
+        stop(runner, result)
+        // The next session finds out about the new order.
+        val (next, nextResult) = startLiked(unlike = true)
+        playing("b")
+        assertEquals(listOf(song("a") to 0, song("c") to 1, song("b") to 2), savedPlaces(Playlist.LIKED_SONGS_ID))
+        stop(next, nextResult)
+    }
+
+    @Test fun undoOfASkipWithTheSwitchOffChangesNothing() = runBlocking {
+        val (runner, result) = startLiked(unlike = false)
+        playing("c"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        runner.send(Command.Undo)
+        playing("c"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        assertFalse("saveToLibrary" in spotify.calls)
+        stop(runner, result)
+    }
+
+    @Test fun aLikedSongKeptInAnotherPlaylistStaysLikedToo() = runBlocking {
+        spotify.playlists["keep"] = mutableListOf()
+        val (runner, result) = startLiked(unlike = true)
+        playing("c"); runner.send(Command.KeepIn(1, listOf(keepersList)))
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("c")), songs("keep"))
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        runner.send(Command.Undo)
+        playing("c"); cleanUpDone()
+        assertTrue(songs("keep").isEmpty())
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        stop(runner, result)
+    }
+
+    @Test fun putBackFromHistoryLikesTheSongAgainOnlyOnce() = runBlocking {
+        val (runner, result) = startLiked(unlike = true)
+        playing("c"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertTrue(Session.putBack(host.history.items.values.single()))
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        runner.send(Command.Undo)
+        playing("c"); cleanUpDone()
+        assertEquals(1, spotify.calls.count { it == "saveToLibrary" })
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        stop(runner, result)
+    }
+
+    @Test fun anUnlikeSpotifyDidntAnswerIsReported() = runBlocking {
+        spotify.failNext["removeFromLibrary"] = 1
+        val (runner, result) = startLiked(unlike = true)
+        playing("c"); runner.send(Command.SkipNow)
+        playing("b"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c")), liked())
+        assertFalse(host.history.items.values.single().removed)
+        assertTrue("Couldn't update" in Session.ui.value.lastAction.orEmpty())
+        assertEquals(1, runner.summary()!!.unfinished)
+        stop(runner, result)
+    }
+
     // ---------- Kept in places picked for one song ----------
 
     private val gym = Playlist("gym", "spotify:playlist:gym", "Gym")
