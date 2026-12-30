@@ -39,10 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vibecheck.MainViewModel
@@ -205,7 +203,6 @@ private fun TitleAndDetail(title: String, detail: String, modifier: Modifier) {
 @Composable
 private fun UpdateAction(vm: MainViewModel, listening: Boolean) {
     val context = LocalContext.current
-    val accent = LocalAccent.current
     var askForPermission by remember { mutableStateOf(false) }
     val start: () -> Unit = {
         if (context.packageManager.canRequestPackageInstalls()) vm.updates.installUpdate(context) else askForPermission = true
@@ -213,20 +210,7 @@ private fun UpdateAction(vm: MainViewModel, listening: Boolean) {
     when {
         listening || vm.updates.findingNewest || vm.updates.updateProgress != null -> Unit
         vm.updates.updateProblem != null -> TextButton(onClick = start) { Text("Try again") }
-        else -> Box(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = start),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier.heightIn(min = 40.dp).clip(CircleShape).background(accent.gradient).padding(horizontal = 20.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Update", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = accent.onGradient)
-            }
-        }
+        else -> FadeButton("Update", onClick = start)
     }
     if (askForPermission) {
         AlertDialog(

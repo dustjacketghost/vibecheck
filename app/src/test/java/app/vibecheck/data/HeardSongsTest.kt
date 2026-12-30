@@ -39,6 +39,16 @@ class HeardSongsTest {
         assertEquals(setOf("spotify:track:b"), heard.load("p"))
     }
 
+    @Test fun undoingAnAlbumLeavesOutSongsThatWereAlreadyHeard() = runBlocking {
+        heard.add("new", "spotify:track:a")
+        val added = heard.addAll("new", listOf("spotify:track:a", "spotify:track:b", "spotify:track:c", "spotify:track:b"))
+        assertEquals(setOf("spotify:track:b", "spotify:track:c"), added)
+        assertEquals(setOf("spotify:track:a", "spotify:track:b", "spotify:track:c"), heard.load("new"))
+        heard.removeAll("new", added)
+        assertEquals(setOf("spotify:track:a"), heard.load("new"))
+        assertEquals(emptySet(), heard.addAll("new", listOf("spotify:track:a")))
+    }
+
     @Test fun songsThatLeftThePlaylistAreForgotten() = runBlocking {
         heard.add("p", "spotify:track:a")
         heard.add("p", "spotify:track:b")

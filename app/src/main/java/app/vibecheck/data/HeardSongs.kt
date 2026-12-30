@@ -29,6 +29,23 @@ class HeardSongs(private val dir: File) {
         fileFor(playlistId).appendText(uri + "\n")
     }
 
+    /** The same for several songs at once. Returns the ones that weren't on the list yet, for an Undo. */
+    suspend fun addAll(playlistId: String, uris: Collection<String>): Set<String> = locked {
+        val new = uris.toSet() - read(playlistId)
+        if (new.isNotEmpty()) {
+            dir.mkdirs()
+            fileFor(playlistId).appendText(new.joinToString("\n", postfix = "\n"))
+        }
+        new
+    }
+
+    /** Takes back [addAll]. */
+    suspend fun removeAll(playlistId: String, uris: Set<String>) = locked {
+        val songs = read(playlistId)
+        val left = songs - uris
+        if (left.size != songs.size) write(playlistId, left)
+    }
+
     /** Lets [uri] play again in [playlistId], after an Undo. */
     suspend fun remove(playlistId: String, uri: String) = locked {
         val songs = read(playlistId)

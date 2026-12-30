@@ -158,6 +158,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val defaultPlaylist: Playlist?
         get() = listenChoices.firstOrNull { it.id == defaultPlaylistId }
 
+    /** The same, if songs can be added to it. New music's songs go there unless you pick another place. */
+    val listenPlaceToAdd: Playlist?
+        get() = defaultPlaylist?.takeIf { listening -> listening.isLikedSongs || editablePlaylists.any { it.id == listening.id } }
+
     fun updateDefaultPlaylist(playlist: Playlist) {
         defaultPlaylistId = playlist.id
         defaultPlaylistName = playlist.name
