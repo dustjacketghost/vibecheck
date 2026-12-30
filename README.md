@@ -156,6 +156,7 @@ app/src/main/java/app/vibecheck/
 ├── widget/VibeCheckWidget.kt  The home-screen widget
 ├── ui/SessionScreen.kt        The swipe card, ring timer and buttons
 ├── ui/NewMusicScreen.kt       The New music page
+├── ui/NoteBar.kt              The short notes at the bottom, such as the one with Undo
 ├── ui/SummarySheet.kt         The summary that slides up when a session ends
 ├── ui/KeepInSheet.kt          The list of playlists behind a long press on Keep
 ├── ui/FollowViews.kt          The Follow buttons, and the list of a song's artists

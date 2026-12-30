@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.remember
@@ -229,7 +228,7 @@ internal fun HistorySheet(vm: MainViewModel, session: SessionUi, onOpenSong: () 
                     }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+            NoteHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         }
         if (listening) {
             NowPlayingBar(session, vm, onOpenSong = {

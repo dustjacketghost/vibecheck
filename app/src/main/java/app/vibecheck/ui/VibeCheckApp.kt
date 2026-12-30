@@ -56,7 +56,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -188,7 +187,7 @@ fun VibeCheckApp(vm: MainViewModel) {
         }
     }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { NoteHost(snackbar) },
         bottomBar = {
             if (ready && session.running && awayFromSong) NowPlayingBar(session, vm, onOpenSong = ::showSong)
         },
