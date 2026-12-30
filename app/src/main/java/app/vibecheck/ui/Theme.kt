@@ -108,6 +108,10 @@ private fun colorsFor(accent: Accent) = darkColorScheme(
     surfaceContainerHigh = accent.neutrals.high,
     surfaceContainerHighest = accent.neutrals.variant,
     outline = accent.neutrals.outline,
+    // The short notes at the bottom of the screen, such as the one with Undo.
+    inverseSurface = accent.neutrals.variant,
+    inverseOnSurface = accent.neutrals.onBackground,
+    inversePrimary = accent.primary,
 )
 
 @Composable

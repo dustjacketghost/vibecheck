@@ -59,7 +59,7 @@ class NewMusicPage internal constructor(
     var allowed by mutableStateOf(prefs.canSeeFollowed)
         private set
 
-    /** Songs that have left the page: kept, skipped or added to a playlist here, or kept or skipped before in a playlist. */
+    /** Songs that have left the page: kept, skipped, swiped away or added to a playlist here, or kept or skipped before in a playlist. */
     private var gone by mutableStateOf<Set<String>>(emptySet())
 
     var notice by mutableStateOf<NewMusicNotice?>(null)
@@ -119,6 +119,42 @@ class NewMusicPage internal constructor(
     )
 
     val usualPlace: Playlist get() = keepers() ?: Playlist.LikedSongs
+
+    /**
+     * Not interested: [songs] leave the page unheard, and Undo brings them back. [name] is the song
+     * or release that was swiped away. Nothing changes in Spotify, History or Stats.
+     */
+    fun swipeAway(songs: List<Track>, name: String) {
+        val uris = songs.mapTo(LinkedHashSet()) { it.uri }
+        // Off the page right away. Saving it takes a moment longer.
+        gone = gone + uris
+        scope.launch {
+            try {
+                val new = heardSongs.addAll(NEW_MUSIC.id, uris)
+                notice = NewMusicNotice("$name removed") { bringBack(new) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e("New music: couldn't save what was swiped away", e)
+                notice = NewMusicNotice("Couldn't remove $name.")
+                refreshSongs()
+            }
+        }
+    }
+
+    private fun bringBack(uris: Set<String>) {
+        scope.launch {
+            try {
+                heardSongs.removeAll(NEW_MUSIC.id, uris)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.e("New music: couldn't bring back what was swiped away", e)
+                notice = NewMusicNotice("Couldn't bring it back.")
+            }
+            refreshSongs()
+        }
+    }
 
     private val adder = SongAdder(client, playlistLoader)
 
