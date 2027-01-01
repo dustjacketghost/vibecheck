@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -775,14 +776,17 @@ private fun AddTimePill(label: String, description: String, enabled: Boolean, on
         modifier = Modifier
             .height(40.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
-            .then(if (lit) Modifier.background(accent.gradient, CircleShape) else Modifier)
             .semantics {
                 contentDescription = description
                 if (on != null) stateDescription = if (on) "On" else "Off"
             },
     ) {
         Row(
-            Modifier.padding(start = 12.dp, end = 16.dp),
+            // Filled in here, because outside the Surface it would cover the larger area that takes taps.
+            Modifier
+                .fillMaxHeight()
+                .then(if (lit) Modifier.background(accent.gradient) else Modifier)
+                .padding(start = 12.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
