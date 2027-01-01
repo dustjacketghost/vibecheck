@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -828,6 +829,83 @@ class SessionTest {
         playing("b"); cleanUpDone()
         assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
         stop(runner, result)
+    }
+
+    // ---------- Spotify goes quiet ----------
+
+    @Test fun whenSpotifyGoesQuietOnASkipTheNextSongIsStarted() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs, listenMs = 2_000)
+        playing("a")
+        spotify.quietOnNext = 1
+        // The timer runs out, and Spotify answers "Not found" and plays nothing.
+        playing("b"); runner.send(Command.ChangeListen(600)); cleanUpDone()
+        assertEquals(2, asked("playTracks"))
+        assertEquals(1, asked("next"), "asking to skip again could skip a song nobody heard")
+        assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
+        // Undo still works afterwards.
+        runner.send(Command.Undo); playing("a"); cleanUpDone()
+        assertEquals(listOf(song("a"), song("b"), song("c")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun startingAgainIsTriedUntilSpotifyAnswers() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        spotify.quietOnNext = 1
+        spotify.failNext["playTracks"] = 2
+        runner.send(Command.SkipNow)
+        eventually("song b", timeoutMs = 30_000) { Session.ui.value.track?.uri == song("b") && !Session.ui.value.starting }
+        cleanUpDone()
+        assertEquals(4, asked("playTracks"), "the start, two that failed and one that worked")
+        assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
+        stop(runner, result)
+    }
+
+    @Test fun whenSpotifyStaysQuietTheSessionEndsWithoutTouchingMoreSongs() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"), song("c"))
+        val (runner, result) = start(Playlist.LikedSongs)
+        playing("a")
+        spotify.quietOnNext = 1
+        spotify.failNext["playTracks"] = 1_000
+        runner.send(Command.SkipNow)
+        assertTrue(result.await().startsWith("Spotify didn't start playing."))
+        assertTrue(asked("playTracks") <= 7, "${asked("playTracks")} requests")
+        assertEquals(listOf(song("b"), song("c")), songs("src"), "only song a was taken out")
+    }
+
+    @Test fun whenSpotifyGoesQuietOnAJumpTheSameSongIsStarted() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        spotify.quietOnSeek = 1
+        Session.update { SessionUi(running = true) }
+        val runner = SkipRunner(host, SessionConfig(source, SortOrder.PLAYLIST, Playlist.LikedSongs), 600_000, 50)
+        val result = async(main) { runner.run() }
+        eventually("the song to start again", timeoutMs = 30_000) { asked("playTracks") == 2 && Session.ui.value.track != null && !Session.ui.value.starting }
+        assertEquals(song("a"), Session.ui.value.track?.uri)
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+        stop(runner, result)
+    }
+
+    @Test fun whenSpotifyIsClosedInTheMiddleOfASongItStaysClosed() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (_, result) = start(Playlist.LikedSongs)
+        playing("a")
+        spotify.goQuiet()
+        assertEquals("Spotify stopped playing, so VibeCheck stopped too.", withTimeout(30_000) { result.await() })
+        assertEquals(1, asked("playTracks"))
+        assertEquals(listOf(song("a"), song("b")), songs("src"))
+    }
+
+    @Test fun whenSpotifyGoesQuietDuringACallNothingIsStarted() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null)
+        playing("a")
+        host.onACall = true
+        spotify.quietOnNext = 1
+        runner.send(Command.SkipNow)
+        withTimeout(30_000) { result.await() }
+        assertEquals(1, asked("playTracks"))
     }
 
     // ---------- Spotify says yes to a list of songs and plays nothing ----------

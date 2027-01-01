@@ -148,6 +148,8 @@ class SkipRunner(
     private var failures = 0
     /** True once VibeCheck has taken back over from Spotify during the current song. */
     private var recoveredThisSong = false
+    /** True from when Spotify fails to jump within the song playing now, until it reports that song again. */
+    private var jumpFailed = false
     private var batchStartedAt = 0L
     private var retriedStart = false
     /** True once Spotify has said yes to the last request for songs. */
@@ -1020,7 +1022,9 @@ class SkipRunner(
             // Still waiting for Spotify to start this batch.
             if (index < 0) {
                 val waited = n - batchStartedAt
-                if (!retriedStart && waited > START_RETRY_MS) {
+                // A request that Spotify turned down is made again until it takes one. One it said yes
+                // to is made only once more.
+                if ((!retriedStart || !askedOk) && n - askedAt > START_RETRY_MS && waited <= START_TIMEOUT_MS) {
                     // Spotify said yes but isn't playing. Wake the phone and ask once more.
                     retriedStart = true
                     // If Spotify said yes, the same request again would most likely be ignored too, so ask
@@ -1029,6 +1033,8 @@ class SkipRunner(
                     DebugLog.e("Nothing playing ${waited / 1000} s after play (Spotify reports: ${describe(state)}); asking again, ${if (byAlbum) "for one song in its album" else "for a list of songs"}")
                     status("Nudging Spotify…")
                     beforeAsking = state
+                    // Set here too, so that if this fails as well, the next try waits its turn.
+                    askedAt = n
                     quietly { client.transferPlayback(deviceId) }
                     askForSongs()
                     askedAt = now()
@@ -1053,17 +1059,24 @@ class SkipRunner(
             val grace = if (skipRequestedAt != 0L && state?.track != null) LOST_AFTER_SKIP_MS else LOST_GRACE_MS
             if (n - lostSince < grace) return null
             // Spotify moved on to a song that isn't ours, for example one from its own Up Next
-            // queue. Take back over once per song before giving up.
+            // queue. Or it went quiet on a request from VibeCheck. Take back over once per song before
+            // giving up. If it stopped by itself in the middle of a song, someone probably closed it.
             val other = state?.track
-            if (other != null && !recoveredThisSong) {
+            val wentQuiet = other == null && !heldByCall && !host.inCall() &&
+                (skipRequestedAt != 0L || (jumpFailed && pausedRemaining == null))
+            if ((other != null || wentQuiet) && !recoveredThisSong) {
                 recoveredThisSong = true
                 // A song that played to its end is done, even if its countdown wasn't.
                 val ended = songEndsAt != 0L && lostSince >= songEndsAt
                 val target = if (skipRequestedAt != 0L || index in decided || ended) index + 1 else index
-                DebugLog.e("Spotify is playing ${other.uri} (context ${state?.contextUri ?: "none"}), not a song from this session; going back to song ${target + 1}" +
-                    (queue.getOrNull(target)?.track?.let { ", ${it.uri} (${compare(it, other)})" } ?: ""))
+                if (other == null) {
+                    DebugLog.e("Spotify went quiet after being asked to ${if (skipRequestedAt != 0L) "change songs" else "jump"}; starting song ${target + 1}")
+                } else {
+                    DebugLog.e("Spotify is playing ${other.uri} (context ${state.contextUri ?: "none"}), not a song from this session; going back to song ${target + 1}" +
+                        (queue.getOrNull(target)?.track?.let { ", ${it.uri} (${compare(it, other)})" } ?: ""))
+                }
                 if (target >= queue.size) return everySong()
-                status("Spotify wandered off. Getting back on track…")
+                status(if (other == null) "Nudging Spotify…" else "Spotify wandered off. Getting back on track…")
                 playFrom(target)
                 return null
             }
@@ -1092,6 +1105,7 @@ class SkipRunner(
             onNewSong(playing, state)
             return null
         }
+        jumpFailed = false
 
         if (skipRequestedAt != 0L) {
             if (n - skipRequestedAt > SKIP_TIMEOUT_MS) {
@@ -1161,6 +1175,7 @@ class SkipRunner(
         index = newIndex
         heard += newIndex
         recoveredThisSong = false
+        jumpFailed = false
         kept = false
         skipRequestedAt = 0L
         choosingSince = 0L
@@ -1184,10 +1199,14 @@ class SkipRunner(
         placeAt = now()
         if (startPercent > 0 && track.durationMs > 0) {
             val target = track.durationMs * startPercent / 100
-            if (state.progressMs < target - 3_000) quietly {
-                client.seek(target)
-                placeMs = target
-                placeAt = now()
+            if (state.progressMs < target - 3_000) {
+                jumpFailed = true
+                quietly {
+                    client.seek(target)
+                    jumpFailed = false
+                    placeMs = target
+                    placeAt = now()
+                }
             }
         }
 

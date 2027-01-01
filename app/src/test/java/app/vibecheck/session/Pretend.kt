@@ -81,6 +81,10 @@ class PretendSpotify : Spotify {
     @Volatile var ignoresLists = false
     /** The same for songs asked for as part of their album. */
     @Volatile var ignoresAlbums = false
+    /** How many of the next skips Spotify answers with "Not found" after going quiet, playing nothing. */
+    @Volatile var quietOnNext = 0
+    /** The same for the next jumps within a song. */
+    @Volatile var quietOnSeek = 0
     /** The album being played, if a song was asked for as part of one. */
     private var album: String? = null
 
@@ -236,10 +240,21 @@ class PretendSpotify : Spotify {
     /** What Spotify answers when asked to pause a song that's already paused. */
     private fun refused() = SpotifyException(403, "UNKNOWN", "Player command failed: Restriction violated")
 
-    override suspend fun seek(positionMs: Long) = called("seek")
+    override suspend fun seek(positionMs: Long) {
+        called("seek")
+        if (quietOnSeek > 0) { quietOnSeek--; goQuiet(); throw notFound() }
+    }
+
+    /** Spotify loses track of the phone: nothing is playing anywhere, as far as it knows. */
+    fun goQuiet() {
+        playing = emptyList(); at = -1; isPlaying = false
+    }
+
+    private fun notFound() = SpotifyException(404, null, "Not found.")
 
     override suspend fun next() {
         called("next")
+        if (quietOnNext > 0) { quietOnNext--; goQuiet(); throw notFound() }
         startedAt = System.nanoTime()
         interloper = upNext.removeFirstOrNull()
         if (interloper != null) return
