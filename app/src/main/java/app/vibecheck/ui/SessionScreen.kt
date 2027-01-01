@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -97,6 +98,7 @@ import app.vibecheck.MainViewModel
 import app.vibecheck.session.Command
 import app.vibecheck.session.Covers
 import app.vibecheck.session.Haptic
+import app.vibecheck.session.PLAY_TO_END
 import app.vibecheck.session.RecentChoice
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionService
@@ -211,17 +213,25 @@ internal fun SessionScreen(ui: SessionUi, vm: MainViewModel, onOpenPage: (Page) 
                 vm.jumpTo(ui.position, seconds)
             }
         } else Row(
-            // Add-time pills: a short and a long amount, both set in settings. They only work while the countdown runs.
+            // Add-time pills: a short and a long amount, both set in settings. They only work while the countdown runs,
+            // except that the long one also brings it back after playing to the end.
             Modifier.fillMaxWidth().padding(bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             val counting = ui.secondsLeft != null
-            AddTimePill(vm.extraSeconds, enabled = counting) {
+            AddTimePill("+${vm.extraSeconds}s", "Add ${vm.extraSeconds} seconds", enabled = counting) {
                 vm.vibrate(Haptic.TICK)
                 vm.addTime()
             }
-            if (vm.longExtraSeconds > 0) {
-                AddTimePill(vm.longExtraSeconds, enabled = counting) {
+            val toEnd = vm.longExtraSeconds == PLAY_TO_END
+            if (toEnd || vm.longExtraSeconds > 0) {
+                AddTimePill(
+                    if (toEnd) "To end" else "+${vm.longExtraSeconds}s",
+                    if (toEnd) "Play to the end" else "Add ${vm.longExtraSeconds} seconds",
+                    enabled = counting || ui.toEnd,
+                    // Lit while the song plays to its end. Another tap brings the countdown back.
+                    on = if (toEnd) ui.toEnd else null,
+                ) {
                     vm.vibrate(Haptic.TICK)
                     vm.addLongTime()
                 }
@@ -748,33 +758,45 @@ private fun PointerInputScope.placeAt(x: Float, length: Int): Float {
 /** Seconds as minutes and seconds, like 3:28. */
 internal fun minutes(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
-/** A pill above the media buttons that gives the song playing now [seconds] more. */
+/**
+ * A pill above the media buttons that gives the song playing now more time. [description] is for
+ * screen readers. [on] is null for a pill that only adds time, and otherwise whether it's switched on.
+ */
 @Composable
-private fun AddTimePill(seconds: Int, enabled: Boolean, onClick: () -> Unit) {
+private fun AddTimePill(label: String, description: String, enabled: Boolean, on: Boolean? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val accent = LocalAccent.current
+    val lit = on == true
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.5.dp, colors.outline),
+        color = if (lit) Color.Transparent else colors.surfaceContainer,
+        border = if (lit) null else BorderStroke(1.5.dp, colors.outline),
         modifier = Modifier
             .height(40.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
-            .semantics { contentDescription = "Add $seconds seconds" },
+            .semantics {
+                contentDescription = description
+                if (on != null) stateDescription = if (on) "On" else "Off"
+            },
     ) {
         Row(
-            Modifier.padding(start = 12.dp, end = 16.dp),
+            // Filled in here, because outside the Surface it would cover the larger area that takes taps.
+            Modifier
+                .fillMaxHeight()
+                .then(if (lit) Modifier.background(accent.gradient) else Modifier)
+                .padding(start = 12.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Lucide.AddTime, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+            Icon(Lucide.AddTime, contentDescription = null, tint = if (lit) accent.onGradient else colors.primary, modifier = Modifier.size(20.dp))
             Text(
-                "+${seconds}s",
+                label,
                 fontSize = 15.sp,
                 fontFamily = SpaceGrotesk,
                 fontWeight = FontWeight.Bold,
-                color = colors.onSurface,
+                color = if (lit) accent.onGradient else colors.onSurface,
                 modifier = Modifier.clearAndSetSemantics { },
             )
         }
@@ -799,12 +821,14 @@ private fun Stamp(text: String, color: Color, alpha: Float, angle: Float, modifi
     )
 }
 
-/** The small countdown ring on the card's corner. */
+/** The small countdown ring on the card's corner. For a song that plays to its end, it shows how much of it is left. */
 @Composable
 private fun RingTimer(ui: SessionUi, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val songLeft = ui.songSeconds?.takeIf { ui.toEnd }?.let { (ui.songLength - it).coerceAtLeast(0) }
     val fraction = when {
         ui.kept -> 1f
+        songLeft != null -> songLeft.toFloat() / ui.songLength.coerceAtLeast(1)
         ui.secondsLeft != null -> (ui.secondsLeft.toFloat() / ui.listenSeconds.coerceAtLeast(1)).coerceAtMost(1f)
         else -> 0f
     }
@@ -821,6 +845,12 @@ private fun RingTimer(ui: SessionUi, modifier: Modifier = Modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when {
                 ui.kept -> Icon(Lucide.Kept, contentDescription = "Kept", tint = colors.secondary, modifier = Modifier.size(32.dp))
+                songLeft != null -> {
+                    val time = minutes(songLeft)
+                    // Ten minutes or more is a number longer.
+                    Text(time, fontSize = if (time.length > 4) 17.sp else 21.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+                    Text(if (ui.paused) "paused" else "left", fontSize = 11.sp, color = colors.onSurfaceVariant, lineHeight = 12.sp)
+                }
                 ui.secondsLeft != null -> {
                     Text("${ui.secondsLeft}", fontSize = 28.sp, fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
                     Text(if (ui.paused) "paused" else "sec", fontSize = 11.sp, color = colors.onSurfaceVariant, lineHeight = 12.sp)

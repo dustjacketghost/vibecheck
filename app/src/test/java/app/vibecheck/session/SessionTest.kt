@@ -1223,6 +1223,76 @@ class SessionTest {
         stop(runner, result)
     }
 
+    // ---------- Playing one song to its end ----------
+
+    @Test fun aSongPlayedToItsEndIsNotSkippedAndStaysUndecided() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(Playlist.LikedSongs, listenMs = 4_000)
+        playing("a")
+        runner.send(Command.PlayToEnd(true))
+        eventually("the countdown to go") { Session.ui.value.toEnd }
+        delay(6_000) // longer than the listening time
+        val ui = Session.ui.value
+        assertEquals(song("a"), ui.track?.uri, "it wasn't skipped")
+        assertEquals(null, ui.secondsLeft)
+        assertEquals(200, ui.songLength)
+        assertTrue((ui.songSeconds ?: -1) in 6..14, "${ui.songSeconds} s in")
+        assertEquals(0, host.nudges)
+        spotify.songEnds()
+        playing("b")
+        assertTrue(Session.ui.value.lastUndecided)
+        assertEquals(null, Session.ui.value.undoLabel)
+        assertTrue(!Session.ui.value.toEnd, "only that one song")
+        assertTrue(song("a") in songs("src"), "it stays in the playlist, even with clean-up on")
+        eventually("the next song's countdown") { Session.ui.value.secondsLeft != null }
+        // The next one is skipped as usual, and it was the last.
+        assertEquals("That's every song. You kept 0.", result.await())
+        assertEquals(listOf(song("a")), songs("src"))
+        assertTrue(!runner.send(Command.Stop))
+    }
+
+    @Test fun theCountdownCanComeBackAlsoWhilePaused() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null, listenMs = 4_000)
+        playing("a")
+        runner.send(Command.PlayToEnd(true))
+        delay(5_000)
+        runner.send(Command.AddTime(30)) // there's no countdown to add to
+        runner.send(Command.TogglePause)
+        eventually("the pause") { Session.ui.value.paused }
+        assertTrue(Session.ui.value.toEnd)
+        runner.send(Command.PlayToEnd(false))
+        eventually("a fresh countdown") { Session.ui.value.secondsLeft == 4 }
+        assertEquals(null, Session.ui.value.songSeconds)
+        runner.send(Command.TogglePause)
+        playing("b")
+        stop(runner, result)
+    }
+
+    @Test fun aSongPlayedToItsEndCanStillBeKept() = runBlocking {
+        spotify.playlists["src"] = mutableListOf(song("a"), song("b"))
+        val (runner, result) = start(null, listenMs = 60_000)
+        playing("a")
+        runner.send(Command.PlayToEnd(true))
+        eventually("the countdown to go") { Session.ui.value.toEnd }
+        runner.send(Command.Keep)
+        playing("b")
+        assertEquals(listOf(song("a") to true), recent())
+        assertEquals(1, Session.ui.value.keptCount)
+        eventually("the next song's countdown") { Session.ui.value.secondsLeft != null && !Session.ui.value.toEnd }
+        stop(runner, result)
+    }
+
+    @Test fun theLongButtonAddsTimeOrPlaysToTheEnd() {
+        val counting = SessionUi(running = true, track = spotify.track(song("a")), secondsLeft = 12)
+        val toEnd = counting.copy(secondsLeft = null, toEnd = true)
+        assertEquals(Command.AddTime(45), longTimeCommand(45, counting))
+        assertEquals(null, longTimeCommand(0, counting), "the button is off")
+        assertEquals(Command.PlayToEnd(true), longTimeCommand(PLAY_TO_END, counting))
+        assertEquals(Command.PlayToEnd(false), longTimeCommand(PLAY_TO_END, toEnd))
+        assertEquals(null, longTimeCommand(PLAY_TO_END, counting.copy(secondsLeft = null)), "the song hasn't started yet")
+    }
+
     // ---------- New music: songs that aren't in a playlist ----------
 
     private fun CoroutineScope.startNewMusic(vararg names: String, keepers: Playlist = keepersList): Pair<SkipRunner, Deferred<String>> {

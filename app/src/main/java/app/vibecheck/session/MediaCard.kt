@@ -81,7 +81,7 @@ internal class MediaCard private constructor(private val context: Context) {
                     ACTION_SKIP -> send(Command.SkipNow)
                     ACTION_UNDO -> send(Command.Undo)
                     ACTION_ADD_SHORT -> addTime(prefs.extraSeconds)
-                    ACTION_ADD_LONG -> addTime(prefs.longExtraSeconds)
+                    ACTION_ADD_LONG -> longTimeCommand(prefs.longExtraSeconds, Session.ui.value)?.let { send(it) }
                     ACTION_STOP -> stop()
                 }
             }
@@ -184,7 +184,7 @@ internal class MediaCard private constructor(private val context: Context) {
         val title = track?.name ?: ui.playlist?.name ?: context.getString(R.string.app_name)
         val subtitle = ui.subtitle()
         // The progress bar shows the countdown, so its length is the listening time. In hands-on
-        // mode it shows the song itself. With neither, there's no bar.
+        // mode, and for a song that plays to its end, it shows the song itself. With neither, there's no bar.
         val barMs = when {
             ui.secondsLeft != null -> ui.listenSeconds * 1000L
             ui.songSeconds != null -> ui.songLength * 1000L
@@ -266,7 +266,11 @@ internal class MediaCard private constructor(private val context: Context) {
             val long = prefs.longExtraSeconds
             add(customAction(ACTION_KEEP, "Keep", R.drawable.lc_keep))
             add(addTimeAction(ACTION_ADD_SHORT, prefs.extraSeconds))
-            if (long > 0) add(addTimeAction(ACTION_ADD_LONG, long))
+            when {
+                long == PLAY_TO_END && ui.toEnd -> add(customAction(ACTION_ADD_LONG, "Bring back the countdown", R.drawable.car_to_end_on))
+                long == PLAY_TO_END -> add(customAction(ACTION_ADD_LONG, "Play to the end", R.drawable.car_to_end))
+                long > 0 -> add(addTimeAction(ACTION_ADD_LONG, long))
+            }
             add(customAction(ACTION_SKIP, "Skip", R.drawable.lc_skip))
             ui.undoLabel?.let { add(customAction(ACTION_UNDO, it, R.drawable.lc_undo)) }
         }
