@@ -30,6 +30,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.res.painterResource
@@ -90,6 +92,7 @@ import app.vibecheck.data.DebugLog
 import app.vibecheck.data.SongHistory
 import app.vibecheck.newmusic.NewMusic
 import app.vibecheck.session.NEW_MUSIC
+import app.vibecheck.session.PLAY_TO_END
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionUi
@@ -590,6 +593,7 @@ internal fun ListenSettings(vm: MainViewModel) {
 }
 
 /** Hands-on mode, how long each song plays, where it starts, what the + buttons add, and when the screen stays on. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ListenControls(vm: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -615,12 +619,16 @@ internal fun ListenControls(vm: MainViewModel) {
                 }
             }
             Text("The long add-time button adds", style = MaterialTheme.typography.titleMedium)
-            // Six chips can be wider than a small phone, so this row scrolls sideways if it has to.
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0, 30, 40, 45, 50, 60).forEach { seconds ->
+            // Too many for one line on most phones, so they carry on below.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 30, 40, 45, 50, 60, PLAY_TO_END).forEach { seconds ->
                     ChoiceChip(
                         selected = vm.longExtraSeconds == seconds,
-                        label = if (seconds == 0) "Off" else "${seconds}s",
+                        label = when (seconds) {
+                            0 -> "Off"
+                            PLAY_TO_END -> "To end"
+                            else -> "${seconds}s"
+                        },
                         onClick = { vm.updateLongExtraSeconds(seconds) },
                     )
                 }

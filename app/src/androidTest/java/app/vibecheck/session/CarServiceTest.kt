@@ -7,6 +7,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.vibecheck.data.Prefs
 import app.vibecheck.spotify.Track
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -123,6 +124,19 @@ class CarServiceTest {
         listOf("Keep", "Add 10 seconds", "Add 45 seconds", "Skip", "Undo skip: Another song", "Stop"),
         buttonsInOrder(inCar = true),
     )
+
+    @Test fun theLongButtonCanPlayToTheEndInTheCar() {
+        val prefs = Prefs(context)
+        val before = prefs.longExtraSeconds
+        try {
+            prefs.longExtraSeconds = PLAY_TO_END
+            assertEquals("Play to the end", buttonsInOrder(inCar = true)[2])
+            val toEnd = song.copy(secondsLeft = null, toEnd = true, songSeconds = 90, songLength = 200)
+            assertEquals("Bring back the countdown", buttonsInOrder(inCar = true, toEnd)[2])
+        } finally {
+            prefs.longExtraSeconds = before
+        }
+    }
 
     @Test fun inHandsOnModeUndoOrStopSitsBetweenKeepAndSkipInTheCar() {
         val handsOn = song.copy(handsOn = true, secondsLeft = null, songSeconds = 90, songLength = 200)

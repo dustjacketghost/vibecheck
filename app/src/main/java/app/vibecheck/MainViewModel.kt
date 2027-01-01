@@ -26,6 +26,7 @@ import app.vibecheck.session.HapticStrength
 import app.vibecheck.session.Haptics
 import app.vibecheck.session.ListenPlan
 import app.vibecheck.session.PlaylistLoader
+import app.vibecheck.session.PLAY_TO_END
 import app.vibecheck.session.Session
 import app.vibecheck.session.SessionConfig
 import app.vibecheck.session.SessionService
@@ -33,6 +34,7 @@ import app.vibecheck.session.SortOrder
 import app.vibecheck.session.TidyQueue
 import app.vibecheck.session.canBeEditedBy
 import app.vibecheck.session.keepersNamed
+import app.vibecheck.session.longTimeCommand
 import app.vibecheck.session.planListen
 import app.vibecheck.session.quietly
 import app.vibecheck.spotify.NotLoggedInException
@@ -604,18 +606,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.extraSeconds = seconds
     }
 
-    /** 0 turns the long add-time button off. */
+    /** 0 turns the long add-time button off, and [PLAY_TO_END] makes it play songs to their end. */
     fun updateLongExtraSeconds(seconds: Int) {
         longExtraSeconds = seconds
         prefs.longExtraSeconds = seconds
+        // The button that brings the countdown back is gone now, so this does it.
+        if (seconds != PLAY_TO_END && Session.ui.value.toEnd) Session.send(Command.PlayToEnd(false))
     }
 
     /** Gives the song playing now [extraSeconds] more before it's skipped. */
     fun addTime() = Session.send(Command.AddTime(extraSeconds))
 
-    /** Gives the song playing now [longExtraSeconds] more before it's skipped. */
+    /** Gives the song playing now [longExtraSeconds] more, or lets it play to its end. */
     fun addLongTime() {
-        if (longExtraSeconds > 0) Session.send(Command.AddTime(longExtraSeconds))
+        longTimeCommand(longExtraSeconds, Session.ui.value)?.let { Session.send(it) }
     }
 
     fun updateStartPercent(percent: Int) {

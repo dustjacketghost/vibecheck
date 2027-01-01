@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "End" in Space Grotesk Bold (SIL Open Font License), for the car's long add time button when it plays the song to its end -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1.55 16.29V7.54H7.17V9.04H3.2V11.12H6.83V12.63H3.2V14.79H7.25V16.29ZM8.53 16.29V10.09H10.08V10.9H10.3Q10.45 10.58 10.86 10.28Q11.28 9.99 12.11 9.99Q12.84 9.99 13.38 10.32Q13.93 10.65 14.23 11.23Q14.53 11.81 14.53 12.59V16.29H12.95V12.71Q12.95 12.01 12.61 11.66Q12.26 11.31 11.62 11.31Q10.9 11.31 10.5 11.79Q10.1 12.28 10.1 13.14V16.29ZM18.73 16.46Q17.99 16.46 17.34 16.09Q16.7 15.73 16.31 15.01Q15.92 14.3 15.92 13.29V13.09Q15.92 12.08 16.31 11.36Q16.7 10.65 17.34 10.28Q17.98 9.91 18.73 9.91Q19.57 9.91 20.01 10.19Q20.45 10.48 20.65 10.8H20.88V7.54H22.45V16.29H20.9V15.54H20.68Q20.46 15.89 20.02 16.18Q19.57 16.46 18.73 16.46ZM19.2 15.09Q19.93 15.09 20.41 14.62Q20.9 14.15 20.9 13.25V13.13Q20.9 12.23 20.42 11.76Q19.94 11.29 19.2 11.29Q18.48 11.29 17.99 11.76Q17.5 12.23 17.5 13.13V13.25Q17.5 14.15 17.99 14.62Q18.48 15.09 19.2 15.09Z" />
+</vector>

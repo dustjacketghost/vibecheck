@@ -80,7 +80,7 @@ class Prefs(context: Context) {
         get() = sp.getInt("extra_seconds", 10)
         set(value) = sp.edit { putInt("extra_seconds", value) }
 
-    /** How many seconds the long add-time button adds. 0 hides that button. */
+    /** How many seconds the long add-time button adds, or [app.vibecheck.session.PLAY_TO_END]. 0 hides that button. */
     var longExtraSeconds: Int
         get() = sp.getInt("long_extra_seconds", 45)
         set(value) = sp.edit { putInt("long_extra_seconds", value) }

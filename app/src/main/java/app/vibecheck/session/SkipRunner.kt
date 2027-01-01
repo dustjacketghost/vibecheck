@@ -133,6 +133,8 @@ class SkipRunner(
     private var leftover: Set<Int> = emptySet()
     /** True while the song playing now still has its nudge to come. */
     private var nudgeDue = false
+    /** The place in [queue] of the song that was asked to play to its end, or -1. */
+    private var toEndAt = -1
     private var lostSince = 0L
     /** What Spotify last said it was playing. */
     private var lastSeen: PlaybackState? = null
@@ -152,6 +154,8 @@ class SkipRunner(
     private var askedOk = false
 
     private val current: PlaylistEntry? get() = queue.getOrNull(index)
+    /** True while the song playing now plays to its end, without a countdown. */
+    private val toEnd: Boolean get() = index >= 0 && index == toEndAt
 
     /** Stats for the song playing now. Saved when the next song starts or the session ends. */
     private var listen: ListenTracker? = null
@@ -380,6 +384,7 @@ class SkipRunner(
                 total = queue.size,
                 secondsLeft = null,
                 songSeconds = null,
+                toEnd = false,
                 paused = false,
             )
         }
@@ -422,6 +427,10 @@ class SkipRunner(
         }
         if (command is Command.AddTime) {
             addTime(command.seconds * 1000L)
+            return null
+        }
+        if (command is Command.PlayToEnd) {
+            playToEnd(command.on)
             return null
         }
         if (command is Command.ChangeStart) {
@@ -474,7 +483,7 @@ class SkipRunner(
                     finished = skip()
                 }
                 Command.SkipNow -> finished = skip()
-                Command.Undo, is Command.UndoOne, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime,
+                Command.Undo, is Command.UndoOne, Command.Stop, is Command.ChangeListen, is Command.ChangeStart, is Command.AddTime, is Command.PlayToEnd,
                 is Command.HandsOn, is Command.JumpTo, is Command.Choosing, Command.WaitForVoice, Command.TogglePause, is Command.PutBack, is Command.HistoryKept -> Unit
             }
             Unit
@@ -502,6 +511,7 @@ class SkipRunner(
     private fun changeHandsOn(on: Boolean) {
         if (on == handsOn) return
         handsOn = on
+        toEndAt = -1
         nudgeDue = false
         if (pausedRemaining != null) pausedRemaining = listenMs else deadline = now() + listenMs
         Session.update { it.copy(handsOn = on) }
@@ -591,11 +601,30 @@ class SkipRunner(
 
     /** Gives the song playing now more time before it's skipped. */
     private fun addTime(ms: Long) {
-        if (current == null || kept || handsOn || skipRequestedAt != 0L) return
+        if (current == null || kept || handsOn || toEnd || skipRequestedAt != 0L) return
         val paused = pausedRemaining
         if (paused != null) pausedRemaining = paused + ms else deadline = maxOf(deadline, now()) + ms
         listen?.addTimes = (listen?.addTimes ?: 0) + 1
         DebugLog.i("Added ${ms / 1000} s to song ${index + 1}")
+        publishCountdown()
+    }
+
+    /**
+     * Lets the song playing now play to its end, or gives it a fresh countdown again. If it ends
+     * without being kept or skipped, it's left undecided, like one that ends before its countdown.
+     */
+    private fun playToEnd(on: Boolean) {
+        if (current == null || kept || handsOn || skipRequestedAt != 0L || on == toEnd) return
+        toEndAt = if (on) index else -1
+        nudgeDue = false
+        if (on) {
+            listen?.addTimes = (listen?.addTimes ?: 0) + 1
+        } else if (pausedRemaining != null) {
+            pausedRemaining = listenMs
+        } else {
+            deadline = now() + listenMs
+        }
+        DebugLog.i("Song ${index + 1} ${if (on) "plays to its end" else "counts down again"}")
         publishCountdown()
     }
 
@@ -641,7 +670,7 @@ class SkipRunner(
         val entry = current ?: return
         if (kept) return
         kept = true
-        Session.update { it.copy(kept = true, keptCount = it.keptCount + 1, secondsLeft = null, status = "") }
+        Session.update { it.copy(kept = true, keptCount = it.keptCount + 1, secondsLeft = null, toEnd = false, status = "") }
         decide(entry, kept = true, places)
     }
 
@@ -901,7 +930,7 @@ class SkipRunner(
         return null
     }
 
-    private fun isCountingDown() = current != null && !handsOn && !kept && pausedRemaining == null && skipRequestedAt == 0L
+    private fun isCountingDown() = current != null && !handsOn && !toEnd && !kept && pausedRemaining == null && skipRequestedAt == 0L
 
     /** Finds which of our songs Spotify is playing. Prefers the current one or later. */
     private fun queueIndexOf(track: Track): Int? {
@@ -1180,16 +1209,18 @@ class SkipRunner(
     private fun publishCountdown() {
         val paused = pausedRemaining
         val leftMs = when {
-            current == null || kept || handsOn || skipRequestedAt != 0L -> null
+            current == null || kept || handsOn || toEnd || skipRequestedAt != 0L -> null
             paused != null -> paused
             else -> (deadline - now()).coerceAtLeast(0)
         }
-        val placeMs = if (current == null || !handsOn || skipRequestedAt != 0L || songLengthMs <= 0) null else placeNow()
+        val playsOut = toEnd && !kept && skipRequestedAt == 0L
+        val placeMs = if (current == null || !(handsOn || playsOut) || skipRequestedAt != 0L || songLengthMs <= 0) null else placeNow()
         Session.update {
             it.copy(
                 secondsLeft = leftMs?.let { ms -> ((ms + 999) / 1000).toInt() },
                 songSeconds = placeMs?.let { ms -> (ms / 1000).toInt() },
                 songLength = (songLengthMs / 1000).toInt(),
+                toEnd = playsOut,
                 paused = paused != null && !it.starting,
             )
         }

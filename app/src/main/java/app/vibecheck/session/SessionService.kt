@@ -75,7 +75,7 @@ class SessionService : Service() {
                 .map {
                     listOf(
                         it.running, it.track?.id, it.secondsLeft, it.kept, it.paused, it.status,
-                        it.listenSeconds, it.undoLabel, it.playlist?.name, it.handsOn, it.songSeconds, it.songLength,
+                        it.listenSeconds, it.undoLabel, it.playlist?.name, it.handsOn, it.toEnd, it.songSeconds, it.songLength,
                     )
                 }
                 .distinctUntilChanged()

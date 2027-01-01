@@ -86,7 +86,9 @@ data class SessionUi(
     val secondsLeft: Int? = null,
     /** True in hands-on mode: no countdown, so [secondsLeft] stays null and [songSeconds] says how far in the song is. */
     val handsOn: Boolean = false,
-    /** How far into the song Spotify is, and the song's length, both in seconds. Only in hands-on mode. */
+    /** True while the song playing now has no countdown because it was asked to play to its end. [secondsLeft] is null then. */
+    val toEnd: Boolean = false,
+    /** How far into the song Spotify is, and the song's length, both in seconds. Only in hands-on mode or with [toEnd]. */
     val songSeconds: Int? = null,
     val songLength: Int = 0,
     val paused: Boolean = false,
@@ -130,11 +132,27 @@ fun SessionUi.subtitle(withPaused: Boolean = false, withCountdown: Boolean = fal
     }
 }
 
+/** The long add-time button's setting when it plays the song to its end, instead of a number of seconds. */
+const val PLAY_TO_END = -1
+
+/**
+ * What a press of the long add-time button means while [ui] is on the screen, or null if it means
+ * nothing now. [setting] is what Settings says it adds. Set to [PLAY_TO_END], a second press brings
+ * the countdown back.
+ */
+fun longTimeCommand(setting: Int, ui: SessionUi): Command? = when {
+    setting == PLAY_TO_END && ui.toEnd -> Command.PlayToEnd(false)
+    ui.secondsLeft == null -> null
+    setting == PLAY_TO_END -> Command.PlayToEnd(true)
+    setting > 0 -> Command.AddTime(setting)
+    else -> null
+}
+
 sealed interface Command {
     /** True for commands about the song playing now. */
     val needsSong: Boolean
         get() = when (this) {
-            Keep, is KeepIn, SkipNow, TogglePause, is AddTime, is JumpTo -> true
+            Keep, is KeepIn, SkipNow, TogglePause, is AddTime, is PlayToEnd, is JumpTo -> true
             is Choosing -> on
             WaitForVoice -> true
             Undo, is UndoOne, Stop, is ChangeListen, is ChangeStart, is HandsOn, is PutBack, is HistoryKept -> false
@@ -171,6 +189,8 @@ sealed interface Command {
     data class JumpTo(val position: Int, val seconds: Int) : Command
     /** More time for the song playing now, in seconds. */
     data class AddTime(val seconds: Int) : Command
+    /** Lets the song playing now play to its end, without a countdown, or gives it a fresh countdown again. */
+    data class PlayToEnd(val on: Boolean) : Command
     /**
      * Put back, tapped in History while listening. The session does it itself, so its own list of
      * what's been taken out stays right. Answers false if the song isn't one this session took out.

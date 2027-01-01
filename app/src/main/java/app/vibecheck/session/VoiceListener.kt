@@ -228,11 +228,13 @@ class VoiceListener(private val context: Context, private val scope: CoroutineSc
             VoiceCommand.UNDO -> Command.Undo.takeIf { ui.undoLabel != null } to VoiceTone.HEARD
             // The same amounts as the two add-time buttons, and only while the countdown runs, like them.
             VoiceCommand.ADD_TIME -> addTime(prefs.extraSeconds, ui) to VoiceTone.HEARD
-            VoiceCommand.ADD_LONG_TIME -> addTime(prefs.longExtraSeconds, ui) to VoiceTone.HEARD
+            VoiceCommand.ADD_LONG_TIME -> longTimeCommand(prefs.longExtraSeconds, ui).takeIf { !ui.toEnd } to VoiceTone.HEARD
         }
         show(
             when {
                 ui.handsOn && (command == VoiceCommand.ADD_TIME || command == VoiceCommand.ADD_LONG_TIME) -> "Hands-on mode has no countdown to add to"
+                ui.toEnd && (command == VoiceCommand.ADD_TIME || command == VoiceCommand.ADD_LONG_TIME) -> "Already playing to the end"
+                send is Command.PlayToEnd -> "Playing to the end"
                 send is Command.AddTime -> "Added ${send.seconds} seconds"
                 command == VoiceCommand.ADD_LONG_TIME && prefs.longExtraSeconds == 0 -> "The long add-time button is off"
                 else -> "Heard “${phrase.words}”"
